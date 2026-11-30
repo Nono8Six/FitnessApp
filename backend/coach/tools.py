@@ -1,6 +1,6 @@
 """Liste fermée d'outils. Aucun identifiant de profil n'est accepté du modèle."""
 import json
-from datetime import datetime
+from datetime import date, datetime
 
 from typing import Annotated
 
@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import store
 from . import workout_proposals, memory, insights, recommendations, constraints
 from ..storage.models import Workout, WorkoutSelection, WorkoutVersion
-from ..training import catalog, goals, schedule, workouts
+from ..training import catalog, progress, workouts
 from ..training.profiles import ProfileNotFound, get_profile
 from ..training.workouts import Input
 
@@ -83,6 +83,11 @@ class Progress(Input):
     days: int = Field(default=28, ge=1, le=365)
 
 
+class TrainingPeriod(Input):
+    day: date = Field(ge=date(1900, 1, 1), le=date(9998, 12, 31), description="Jour local au format AAAA-MM-JJ.")
+    offset: int = Field(default=0, ge=0)
+
+
 class Comparison(Input):
     first_id: str = Field(pattern=r'^[a-f0-9]{32}$')
     second_id: str = Field(pattern=r'^[a-f0-9]{32}$')
@@ -95,6 +100,7 @@ DEFINITIONS = {
     'get_session_samples': (Samples, 'Lire les mesures d’une séance par tranches bornées, sans combler les trous.'),
     'get_feedback': (SessionDetail, 'Lire le ressenti daté de la séance et son bilan.'),
     'get_progress': (Progress, 'Comparer les séances reçues pendant une période. Résultats partiels signalés ; aucun score physiologique inventé.'),
+    'get_training_period': (TrainingPeriod, 'Lire tout mois du profil : programme, sorties déclarées, bilans et progression semaine/mois du jour choisi.'),
     'compare_sessions': (Comparison, 'Lire deux bilans du profil pour comparer programme, effort, ressenti et couverture.'),
     'recommend_workout': (recommendations.Recommendation, 'Construire une base personnalisée avec les allures déclarées ou réellement tolérées, objectif et temps disponible. Renvoie hypothèses, sources scientifiques et estimations. Valider puis proposer ; ne rien enregistrer.'),
     "get_profile": (Input, "Lire le profil, son objectif d’entraînement confirmé et son repère, poids, unités, sélection et données absentes."),
@@ -119,12 +125,11 @@ def definitions(capture_only=False):
                        for name, (model, description) in DEFINITIONS.items() if not capture_only or name == 'capture_context']}]
 
 
-def profile_context(session, profile, simulation):
+def profile_context(session, profile, simulation, *, full_training=False):
     selection = session.get(WorkoutSelection, profile)
-    goal = goals.read(session, profile)
+    training = progress.context if full_training else progress.chat_context
     return {"profile": get_profile(session, profile).model_dump(),
-        "active_training_goal": goal.model_dump(exclude={"revision"}) if goal else None,
-        "training_schedule": schedule.coach_context(session, profile, simulation),
+        **training(session, profile, simulation),
         "local_date": datetime.now().astimezone().date().isoformat(),
         "timezone": str(datetime.now().astimezone().tzinfo),
         "selected_workout_id": selection.workout_id if selection else None,
@@ -184,19 +189,21 @@ def execute(database, profile, name, arguments, *, user_text, simulation=False, 
             if name == "get_profile":
                 return profile_context(session, profile, simulation)
             mode = 'simulation' if simulation else 'reel'
+            if name == "get_training_period":
+                return progress.month_context(progress.context(session, profile, simulation, payload.day), payload.day, payload.offset)
             if name == 'recommend_workout':
                 return recommendations.recommend(session, profile, payload,
                     workout_proposals.request_limits(session, profile, turn_id, user_text), current.weight_kg, simulation)
             if name == 'list_sessions':
                 return insights.listing(session, profile, **payload.model_dump(), mode=mode)
             if name in {'get_session', 'get_feedback'}:
-                return insights.detail(session, profile, payload.session_id)
+                return insights.detail(session, profile, payload.session_id, mode)
             if name == 'get_session_samples':
-                return insights.samples(session, profile, **payload.model_dump())
+                return insights.samples(session, profile, **payload.model_dump(), mode=mode)
             if name == 'get_progress':
                 return insights.progress(session, profile, payload.days, mode)
             if name == 'compare_sessions':
-                data = [insights.detail(session, profile, i) for i in (payload.first_id, payload.second_id)]
+                data = [insights.detail(session, profile, i, mode) for i in (payload.first_id, payload.second_id)]
                 return {'sessions': data, 'sources': [r['source'] for r in data], 'note': 'Comparer à programme, ressenti et couverture comparables.'}
             if name == 'preview_catalog':
                 recipe = next((r for r in catalog.recipes()

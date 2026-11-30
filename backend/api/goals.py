@@ -1,12 +1,14 @@
 import logging
 from contextlib import contextmanager
+from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..coach import goal_guidance, inference
 from ..coach.protocol import ConnectionIssue
-from ..training import goals
+from ..training import goals, progress
 from ..training.profiles import ProfileConflict, ProfileNotFound
 
 router = APIRouter(prefix="/api/profiles/{profile_id}/goal")
@@ -36,6 +38,15 @@ def read(profile_id: str, request: Request) -> goals.Goal | None:
 def save(profile_id: str, draft: goals.Save, request: Request) -> goals.Goal:
     with goal_storage(), request.app.state.database.write() as session:
         return goals.save(session, profile_id, draft)
+
+
+@router.get("/progress")
+def read_progress(profile_id: str, request: Request,
+                  on: Annotated[date | None, Query(ge=date(1900, 1, 1), le=date(9998, 12, 31))] = None):
+    runtime = request.app.state.coach
+    with goal_storage(), runtime.database.transaction() as session:
+        data = progress.context(session, profile_id, runtime.simulation, on)
+        return {"goal": data["active_training_goal"], **data["goal_progress"]}
 
 
 @router.post("/suggest")

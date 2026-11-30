@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, isRecord } from './api'
 import { isWorkout, type Workout } from './workouts'
+import { isGoal, type TrainingGoal } from './goals'
 
 export type Venue = 'treadmill' | 'outdoor'
 export interface Availability { weekdays: number[]; minutes: number; venue: Venue | 'both'; baseline: string }
@@ -35,7 +36,7 @@ export interface Schedule {
   week: string
   today: string
   revision: number
-  goal: { description: string; milestone: string; target_date: string | null; revision: number } | null
+  goal: TrainingGoal | null
   available: Availability | null
   plan: { focus: string; explanation: string; phases: SchedulePhase[]; sessions: PlanEntry[]; goal_revision: number } | null
   proposal: PlanDraft | null
@@ -68,8 +69,7 @@ const isDraft = (v: unknown): v is PlanDraft => isRecord(v) && typeof v.id === '
   && isRecord(v.request) && isAvailability(v.request.availability) && isPlan(v.data) && isRecord(v.data)
   && Array.isArray(v.data.sessions) && v.data.sessions.every(isSession)
 const isSchedule = (v: unknown): v is Schedule => isRecord(v) && hasDay(v.week) && hasDay(v.today)
-  && Number.isInteger(v.revision) && (v.goal === null || isRecord(v.goal) && typeof v.goal.description === 'string'
-    && typeof v.goal.milestone === 'string' && (v.goal.target_date === null || hasDay(v.goal.target_date)) && Number.isInteger(v.goal.revision))
+  && Number.isInteger(v.revision) && (v.goal === null || isGoal(v.goal))
   && (v.available === null || isAvailability(v.available))
   && (v.plan === null || isPlan(v.plan) && isRecord(v.plan) && Array.isArray(v.plan.sessions)
     && v.plan.sessions.every(isEntry) && Number.isInteger(v.plan.goal_revision))

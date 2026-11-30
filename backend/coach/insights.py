@@ -12,9 +12,11 @@ def link(row):
     return {'id': row.id, 'version': 1, 'name': row.workout_snapshot['name'], 'href': f'#/bilans/{row.id}'}
 
 
-def detail(session, profile, identifier):
-    data = service.read(session, profile, identifier)
+def detail(session, profile, identifier, mode):
     row = service.owned(session, profile, identifier)
+    if row.mode != mode:
+        raise service.RecordingNotFound(identifier)
+    data = service.read(session, profile, identifier)
     return {k: v for k, v in data.items() if k not in {'samples', 'events'}} | {
         'source': link(row), 'events': data['events'][-20:], 'events_partial': len(data['events']) > 20,
         'note': 'Calories estimées sur mesures disponibles ; le ressenti reste une déclaration.'}
@@ -34,8 +36,10 @@ def listing(session, profile, query='', offset=0, limit=10, since=None, mode='re
             'partial': offset + len(items) < total, 'mode': mode}
 
 
-def samples(session, profile, session_id, offset=0, limit=200):
+def samples(session, profile, session_id, offset=0, limit=200, *, mode):
     row = service.owned(session, profile, session_id)
+    if row.mode != mode:
+        raise service.RecordingNotFound(session_id)
     statement = select(RecordedEntry).where(RecordedEntry.session_id == session_id, RecordedEntry.kind == 'sample')
     total = session.scalar(select(func.count()).select_from(statement.subquery()))
     data = [r.data for r in session.scalars(statement.order_by(RecordedEntry.seq).offset(offset).limit(limit))]
@@ -48,7 +52,7 @@ def samples(session, profile, session_id, offset=0, limit=200):
 def progress(session, profile, days=28, mode='reel'):
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec='milliseconds')
     page = listing(session, profile, since=since, mode=mode, limit=20)
-    results = [detail(session, profile, item['id']) for item in page['items'] if item['closed']]
+    results = [detail(session, profile, item['id'], mode) for item in page['items'] if item['closed']]
     return {'period_days': days, 'since': since, 'total_sessions': page['total'],
             'sessions': [{k: r[k] for k in ('id', 'name', 'started_at', 'mode', 'phase', 'feeling', 'lost_entries', 'source')} |
                          {'metrics': {k: v for k, v in r['metrics'].items() if k != 'blocks'}} for r in results],
@@ -58,7 +62,7 @@ def progress(session, profile, days=28, mode='reel'):
 def context(session, profile, simulation=False):
     mode = 'simulation' if simulation else 'reel'
     page = listing(session, profile, mode=mode, limit=5)
-    recent = [detail(session, profile, r['id']) for r in page['items'] if r['closed']]
+    recent = [detail(session, profile, r['id'], mode) for r in page['items'] if r['closed']]
     observations = []
     fresh_since = (datetime.now(timezone.utc) - timedelta(days=28)).isoformat(timespec='milliseconds')
     for r in recent:
@@ -81,7 +85,8 @@ def context(session, profile, simulation=False):
     since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec='milliseconds')
     weekly = session.execute(select(func.count(), func.sum(RecordedSession.checkpoint['active_s'].as_float())).where(
         RecordedSession.profile_id == profile, RecordedSession.mode == mode, RecordedSession.started_at >= since,
-        RecordedSession.closed_at.is_not(None))).one()
+        RecordedSession.closed_at.is_not(None), RecordedSession.checkpoint['active_s'].as_float() > 0,
+        RecordedSession.checkpoint['phase'].as_string() != 'cancelled')).one()
     return {'available': True, 'mode': mode, 'total': page['total'], 'recent': recent,
             'recent_partial': page['partial'], 'observations': observations,
             'last_7_days': {'sessions': weekly[0], 'active_s': weekly[1] if weekly[0] else 0},

@@ -4,7 +4,7 @@ import { CoachIcon } from '../components/Icons'
 import { Button, Group, Row, SectionHeader, Sheet, Skeleton, Tile } from '../components/ui'
 import { WorkoutError } from '../components/WorkoutSummary'
 import { ApiError, errorMessage } from '../lib/api'
-import { readGoal, saveGoal, suggestGoal, type GoalAdvice, type TrainingGoal } from '../lib/goals'
+import { metrics, readGoal, saveGoal, suggestGoal, type GoalAdvice, type Metric, type Tracking, type TrainingGoal } from '../lib/goals'
 import { href } from '../lib/router'
 
 const dateLabel = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' })
@@ -22,6 +22,13 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
   const [description, setDescription] = useState(goal?.description ?? '')
   const [milestone, setMilestone] = useState(goal?.milestone ?? '')
   const [date, setDate] = useState(goal?.target_date ?? '')
+  const previous = goal?.tracking
+  const [metric, setMetric] = useState<Metric | ''>(previous?.metric ?? '')
+  const [period, setPeriod] = useState<Tracking['period']>(previous?.period ?? 'week')
+  const [target, setTarget] = useState(previous?.target?.toString() ?? '')
+  const [speed, setSpeed] = useState(previous?.min_speed_kmh?.toString() ?? '')
+  const [shortened, setShortened] = useState(previous?.include_shortened ?? true)
+  const [unplanned, setUnplanned] = useState(previous?.include_unplanned ?? true)
   const [advice, setAdvice] = useState<GoalAdvice>()
   const [clarification, setClarification] = useState('')
   const [pending, setPending] = useState<'advice' | 'save'>()
@@ -31,8 +38,13 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
   const milestoneField = useRef<HTMLTextAreaElement>(null)
   const clarificationField = useRef<HTMLInputElement>(null)
   const draft = { description: description.trim(), target_date: date || null }
+  const tracking: Tracking | null = metric ? { metric, period,
+    target: metric === 'observations' || !target ? null : Number(target),
+    min_speed_kmh: metric === 'continuous_minutes' && speed ? Number(speed) : null,
+    include_shortened: shortened, include_unplanned: unplanned } : null
   const dirty = !goal || draft.description !== goal.description || milestone.trim() !== goal.milestone
     || draft.target_date !== goal.target_date
+    || JSON.stringify(tracking) !== JSON.stringify(previous ?? null)
 
   useEffect(() => {
     if (advice) (advice.question ? clarificationField : milestoneField).current?.focus()
@@ -67,7 +79,7 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
     setPending('save')
     setError('')
     try {
-      saved(await saveGoal(profile, { ...draft, milestone: repere, revision: goal?.revision ?? 0 }))
+      saved(await saveGoal(profile, { ...draft, milestone: repere, tracking, revision: goal?.revision ?? 0 }))
     } catch (err) {
       setConflict(err instanceof ApiError && err.status === 409)
       setError(errorMessage(err))
@@ -118,6 +130,38 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
           </Button>
           {pending === 'advice' && <span role="status" className="sr-only">Le coach prépare le repère.</span>}
           {adviceError && <p role="alert" className="mt-3 text-footnote text-red">{adviceError}</p>}
+        </div>
+        <div className="grid gap-3 border-t border-sep pt-4">
+          <label><span className={labelClass}>Comment suivre ce repère ?</span>
+            <select className={fieldClass} value={metric} onChange={e => { setMetric(e.target.value as Metric | ''); setTarget('') }}>
+              <option value="">Choisir plus tard</option>
+              {Object.entries(metrics).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          {metric && <>
+            <div className="grid grid-cols-2 gap-3">
+              {metric !== 'observations' && <label><span className={labelClass}>
+                {metric === 'sessions' ? 'Séances visées' : metric.endsWith('_km') ? 'Cible (km)' : 'Cible (min)'}
+              </span>
+                <input type="number" min={metric === 'sessions' ? 1 : 0.001} step={metric === 'sessions' ? 1 : 'any'}
+                  required className={fieldClass} value={target} onChange={e => setTarget(e.target.value)} />
+              </label>}
+              <label><span className={labelClass}>Période</span>
+                <select className={fieldClass} value={period} onChange={e => setPeriod(e.target.value as Tracking['period'])}>
+                  <option value="week">Semaine</option><option value="month">Mois</option>
+                </select>
+              </label>
+            </div>
+            {metric === 'continuous_minutes' && <label><span className={labelClass}>Vitesse minimale du tapis (km/h)</span>
+              <input type="number" min="0.1" max="16" step="any" required className={fieldClass} value={speed}
+                onChange={e => setSpeed(e.target.value)} />
+              <span className="mt-2 block text-footnote text-label-2">Le calcul retient le plus long passage mesuré à cette vitesse ou au-dessus. Une pause ou un manque de mesures coupe le passage.</span>
+            </label>}
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={shortened}
+              onChange={e => setShortened(e.target.checked)} />Inclure les séances écourtées</label>
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={unplanned}
+              onChange={e => setUnplanned(e.target.checked)} />Inclure les séances hors programme</label>
+          </>}
         </div>
       </fieldset>
       {error && <p role="alert" className="mt-3 text-footnote text-red">{error}</p>}

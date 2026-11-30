@@ -4,8 +4,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from ..training.goals import Draft, Milestone, read
-from . import inference
+from ..training.goals import Draft, Milestone
+from . import inference, tools
 
 TOOL = "suggest_goal_milestone"
 INSTRUCTIONS = """Tu aides à choisir un repère de progression pour un objectif sportif personnel.
@@ -31,5 +31,7 @@ class Advice(BaseModel):
 
 
 async def suggest(runtime, profile_id: str, draft: Request) -> Advice:
-    await asyncio.to_thread(runtime.db, read, profile_id)
-    return await inference.structured(runtime, instructions=INSTRUCTIONS, data=draft.model_dump(), name=TOOL, response=Advice)
+    context = await asyncio.to_thread(runtime.db, tools.profile_context, profile_id, runtime.simulation,
+                                      full_training=True)
+    return await inference.structured(runtime, instructions=INSTRUCTIONS,
+                                      data={**context, **draft.model_dump()}, name=TOOL, response=Advice)

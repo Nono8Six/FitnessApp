@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.coach import schedule_guidance, tools
 from backend.recording.metrics import VERSION
-from backend.storage.models import RecordedSession
+from backend.storage.models import RecordedEntry, RecordedSession
 from tests.test_coach import Connected, completed
 
 
@@ -198,3 +198,106 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in self.client.get(self.url + "/month?month=2026-12").json()["history"]],
                          [december])
         self.assertEqual(self.client.get(self.url + "/month?month=1900-01").json()["history"], [])
+
+    def test_goal_progress_uses_local_periods_actual_sessions_and_the_confirmed_scope(self):
+        self.week = "2026-11-30"
+        self.day = date(2026, 11, 30)
+        goal_url = "/api/profiles/arnaud/goal"
+        rule = {"metric": "sessions", "period": "week", "target": 3}
+        goal = self.client.patch(goal_url, json={**self.goal, "revision": 1, "tracking": rule}).json()
+        plan = self.accept(self.propose(self.spec(self.week, "outdoor"), self.spec("2026-12-01")).json()).json()["plan"]
+        outdoor, scheduled = plan["sessions"]
+        self.client.patch(f"{self.url}/{self.week}/outdoor/{outdoor['id']}",
+                          json={"revision": 1, "minutes": 12, "feeling": 8, "km": 1.2}).raise_for_status()
+        linked = self.record(scheduled["workout"], local_start=datetime(2026, 12, 1, 0, 5))
+        free = {**scheduled["workout"], "id": uuid4().hex}
+        earlier = self.record(free, local_start=datetime(2026, 11, 29, 23, 55))
+        self.record(free, local_start=datetime(2026, 11, 1, 8))
+        self.record(free, phase="cancelled", local_start=datetime(2026, 11, 30, 8))
+        simulated = self.record(free, mode="simulation", local_start=datetime(2026, 11, 30, 9))
+        self.record(free, profile="ophelie", local_start=datetime(2026, 11, 30, 9))
+        progress_url = goal_url + "/progress?on=2026-11-30"
+        data = self.client.get(progress_url).json()
+        self.assertEqual(data["comparison"], {"period": "week", "target": 3, "value": 2, "quality": "complete"})
+        self.assertEqual((data["week"]["start"], data["week"]["end"], data["month"]["value"]),
+                         ("2026-11-30", "2026-12-06", 3))
+        self.assertEqual((data["week"]["active_minutes"], data["month"]["active_minutes"]), (32, 52))
+        self.assertEqual([i["id"] for i in data["week"]["observations"]], [outdoor["id"], linked])
+        self.assertEqual(self.client.get(goal_url + "/progress?on=2026-12-01").json()["month"]["value"], 1)
+        with patch.object(self.runtime, "simulation", True):
+            sim = self.client.get(progress_url).json()
+            self.assertEqual([i["id"] for i in sim["week"]["observations"]], [simulated])
+            for tool in ("get_session", "get_session_samples", "get_feedback"):
+                self.assertIn("error", tools.execute(self.db, "arnaud", tool, json.dumps({"session_id": linked}),
+                                                     user_text="", simulation=True))
+        self.assertEqual(self.client.get(progress_url.replace("/arnaud/", "/ophelie/")).json()["week"]["sessions"], 1)
+
+        self.assertEqual(self.propose(self.spec("2026-12-02", "outdoor")).status_code, 200)
+        self.assertEqual(self.contexts[-1]["goal_progress"]["comparison"], data["comparison"])
+        self.day = date(2027, 1, 4)
+        context = tools.execute(self.db, "arnaud", "get_profile", "{}", user_text="")
+        self.assertIn(earlier, [item["id"] for item in context["training_history"]])
+        self.assertEqual(context["training_schedule"][0]["week"], self.week)
+        self.assertEqual(context["active_training_goal"]["tracking"]["target"], 3)
+        archived = tools.execute(self.db, "arnaud", "get_training_period", '{"day":"2026-11-30"}', user_text="")
+        self.assertEqual(archived["goal_progress"]["comparison"], data["comparison"])
+        updated = self.client.patch(goal_url, json={**goal, "tracking": {**rule, "period": "month",
+                                    "include_shortened": False, "include_unplanned": False}}).json()
+        filtered = self.client.get(progress_url).json()
+        self.assertEqual((filtered["month"]["value"], filtered["week"]["value"]), (0, 1))
+        # Un client antérieur à 0014 conserve la règle en modifiant seulement l'échéance.
+        legacy = self.client.patch(goal_url, json={**self.goal, "revision": updated["revision"], "target_date": "2027-03-28"})
+        self.assertEqual(legacy.json()["tracking"], updated["tracking"])
+
+    def test_measured_distance_continuity_and_qualitative_observations(self):
+        goal_url = "/api/profiles/arnaud/goal"
+        workout = {**self.spec(self.week), "id": uuid4().hex, "version": 1}
+        measured = self.record(workout, feeling=7)
+        missing = self.record(workout, phase="stopped", feeling=None)
+        with self.db.write() as session:
+            # Deux passages mesurés, une lacune de trois secondes, puis une baisse de vitesse.
+            for seq, (t, speed) in enumerate([(0, 8), (1, 8), (2, 8), (5, 8), (6, 8), (7, 4)]):
+                session.add(RecordedEntry(session_id=measured, seq=seq, kind="sample", t=t, source="ftms",
+                            at=self.week, data={"t": t, "active_s": t, "phase": "running", "speed": speed,
+                                                "counter_m": t * 2, "target": 10}))
+        revision = 1
+        def read(metric, **fields):
+            nonlocal revision
+            response = self.client.patch(goal_url, json={**self.goal, "revision": revision,
+                "tracking": {"metric": metric, "period": "week", **fields}})
+            response.raise_for_status()
+            revision = response.json()["revision"]
+            return self.client.get(goal_url + "/progress").json()
+
+        for metric in ("distance_km", "longest_distance_km"):
+            week = read(metric, target=10)["week"]
+            self.assertEqual((week["value"], week["quality"]), (.008, "partial"))
+            self.assertCountEqual(week["incomplete_ids"], [measured, missing])
+        continuous = read("continuous_minutes", target=30, min_speed_kmh=7)["week"]
+        self.assertAlmostEqual(continuous["value"] * 60, 2, places=4)
+        self.assertEqual(continuous["quality"], "partial")
+        self.assertEqual(read("active_minutes", target=90)["week"]["value"], 40)
+        qualitative = read("observations")
+        self.assertIsNone(qualitative["comparison"])
+        self.assertEqual(qualitative["week"]["quality"], "observations")
+        self.assertCountEqual([i["feeling"] for i in qualitative["week"]["observations"]], [7, None])
+        with self.db.write() as session:
+            row = session.get(RecordedSession, measured)
+            row.checkpoint = {**row.checkpoint, "active_s": 0}
+        self.assertEqual(read("distance_km", target=5)["week"]["quality"], "unavailable")
+
+    def test_coach_can_read_every_page_of_a_long_archived_month(self):
+        workout = {**self.spec(self.week), "id": uuid4().hex, "version": 1}
+        old_ids = {self.record(workout, local_start=datetime(2026, 8, 1, 10)) for _ in range(120)}
+        current = self.record(workout)
+        context = tools.execute(self.db, "arnaud", "get_profile", "{}", user_text="")
+        self.assertEqual([i["id"] for i in context["training_history"]], [current])
+        august = next(m for m in context["training_months"] if m["month"] == "2026-08")
+        self.assertEqual(august["recordings"], len(old_ids))
+        found, offset = [], 0
+        while offset is not None:
+            page = tools.execute(self.db, "arnaud", "get_training_period",
+                                 json.dumps({"day": "2026-08-01", "offset": offset}), user_text="")
+            found.extend(i["id"] for i in page["training_history"])
+            offset = page["next_offset"]
+        self.assertCountEqual(found, old_ids)

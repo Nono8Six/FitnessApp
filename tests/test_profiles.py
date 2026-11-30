@@ -17,7 +17,7 @@ from backend.storage import DATABASE_FILE, StorageError, open_database
 from backend.storage.database import MIGRATIONS, alembic_config, create_db_engine
 
 URL = "http://127.0.0.1:4330"
-HEAD = "0013"
+HEAD = "0014"
 
 
 class ProfileTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class ProfileTests(unittest.TestCase):
         saved = client.patch(url, json=draft)
         self.assertEqual(saved.status_code, 200)
         self.assertEqual(saved.json(), {"description": "Préparer un 10 km", "milestone": "Courir 30 minutes en continu",
-                                       "target_date": "2027-03-28", "revision": 1})
+                                         "target_date": "2027-03-28", "tracking": None, "revision": 1})
         self.assertEqual(client.patch(url, json=draft).json(), saved.json())
         self.assertEqual(client.patch(url, json={**draft, "description": "Autre objectif"}).status_code, 409)
         client = self.restart()
@@ -360,6 +360,29 @@ class ProfileTests(unittest.TestCase):
         response = client.patch("/api/profiles/zoe", json={"weekly_goal": 4})
         self.assertEqual(response.status_code, 404)
         self.assertEqual(len(client.get("/api/profiles").json()), 2)
+
+    def test_existing_milestone_survives_migration_until_its_measure_is_confirmed(self):
+        path = self.root / "reel"
+        path.mkdir(parents=True)
+        engine = create_db_engine(path / DATABASE_FILE)
+        config = alembic_config()
+        with engine.begin() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "0013")
+            conn.exec_driver_sql("INSERT INTO profiles (id,name,weekly_goal,speed_unit,created_at,updated_at) "
+                                 "VALUES ('arnaud','Arnaud',3,'kmh','t','t')")
+            conn.exec_driver_sql("INSERT INTO training_goals VALUES ('arnaud','Préparer la course',"
+                                 "'Trois séances par semaine','2027-03-28',4)")
+        engine.dispose()
+        client = self.start()
+        url = "/api/profiles/arnaud/goal"
+        goal = client.get(url).json()
+        self.assertEqual((goal["milestone"], goal["revision"], goal["tracking"]), ("Trois séances par semaine", 4, None))
+        self.assertIsNone(client.get(url + "/progress").json()["comparison"])
+        for rule in ({"metric": "sessions", "target": 2.5}, {"metric": "continuous_minutes", "target": 30},
+                     {"metric": "observations", "target": 3}):
+            self.assertEqual(client.patch(url, json={**goal, "tracking": {"period": "week", **rule}}).status_code, 422)
+        self.assertEqual(client.get(url).json(), goal)
 
     def test_write_methods_require_json(self):
         client = self.start()

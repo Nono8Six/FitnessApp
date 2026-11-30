@@ -113,7 +113,7 @@ class InformedCoachTests(unittest.TestCase):
         turn = self.turn("Où j’en suis ?")
         context, _ = runtime.context("ophelie", turn)
         self.assertEqual(context["active_training_goal"],
-                         {**draft, "milestone": advice["milestone"], "target_date": None})
+                         {**draft, "milestone": advice["milestone"], "target_date": None, "tracking": None})
         self.assertIsNone(self.tool("get_profile", {}, profile="arnaud")["active_training_goal"])
 
     def test_invalid_coach_suggestion_never_persists(self):
@@ -330,12 +330,22 @@ class InformedCoachTests(unittest.TestCase):
 
     def test_required_preparation_and_session_source_reach_the_stream(self):
         identifier = self.recording()
+        hidden = self.recording(mode="simulation")
+        self.client.patch("/api/profiles/ophelie/goal", json={"revision": 0,
+            "description": "Reprendre régulièrement", "milestone": "Trois séances par semaine",
+            "tracking": {"metric": "sessions", "period": "week", "target": 3}}).raise_for_status()
         async def run():
             runtime = Runtime(self.db, Connected())
             payloads = []
             async def transport(token, payload):
                 payloads.append(payload)
                 if len(payloads) == 1:
+                    context = json.loads(payload["input"][1]["content"])
+                    self.assertEqual(context["active_training_goal"]["milestone"], "Trois séances par semaine")
+                    self.assertEqual(context["goal_progress"]["comparison"],
+                                     {"period": "week", "value": 1, "target": 3, "quality": "complete"})
+                    self.assertEqual([r["id"] for r in context["training_history"]], [identifier])
+                    self.assertNotIn(hidden, payload["input"][1]["content"])
                     self.assertEqual(payload['tool_choice'], 'required')
                     self.assertEqual([t['name'] for t in payload['tools'][0]['tools']], ['capture_context'])
                     yield completed([{'type': 'function_call', 'name': 'capture_context', 'namespace': 'fitness',

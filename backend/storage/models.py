@@ -46,6 +46,7 @@ class TrainingGoal(Base):
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     description: Mapped[str] = mapped_column(String(240))
     milestone: Mapped[str] = mapped_column(String(160))
+    tracking: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     target_date: Mapped[str | None] = mapped_column(String(10))
     revision: Mapped[int]
 

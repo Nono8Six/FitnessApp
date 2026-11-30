@@ -133,7 +133,7 @@ def _row(session, profile, week):
     return session.get(TrainingWeek, (profile, week.isoformat()))
 
 
-def _record_status(row):
+def record_status(row):
     if row.closed_at is None:
         return "in_progress", 3
     if row.checkpoint["active_s"] <= 0 or row.checkpoint.get("phase") == "cancelled":
@@ -155,7 +155,7 @@ def _reports(session, profile, scheduled_days, simulation):
     best = {}
     for row in rows:
         key = row.workout_snapshot["id"]
-        outcome = _record_status(row)
+        outcome = record_status(row)
         if outcome is None:
             continue
         status, rank = outcome
@@ -179,7 +179,7 @@ def _calendar_history(session, profile, start, end, simulation, entries):
     ).order_by(RecordedSession.started_at, RecordedSession.id))
     history = []
     for row in rows:
-        outcome = _record_status(row)
+        outcome = record_status(row)
         if outcome is None:
             continue
         local = datetime.fromisoformat(row.started_at).astimezone()
@@ -193,16 +193,22 @@ def _calendar_history(session, profile, start, end, simulation, entries):
     return history
 
 
-def _sessions(session, profile, row, today, simulation, active=None, *, detailed=False):
+def _sessions(session, profile, row, today, simulation, active=None, *, detailed=False, reports=None):
     if row is None or row.plan is None:
         return []
     entries = row.plan["sessions"]
-    scheduled_days = {item["workout_id"]: item["day"] for item in entries if item["workout_id"]}
-    reports = _reports(session, profile, scheduled_days, simulation)
+    if reports is None:
+        scheduled_days = {item["workout_id"]: item["day"] for item in entries if item["workout_id"]}
+        reports = _reports(session, profile, scheduled_days, simulation)
     results = []
+    mode = "simulation" if simulation else "reel"
     for item in entries:
         workout_id, recorded = item["workout_id"], reports.get(item["workout_id"])
         manual = item.get("manual")
+        # Les anciens bilans dehors appartiennent à la base du mode dans laquelle ils ont été saisis.
+        if manual and manual.get("mode", mode) != mode:
+            item = {k: v for k, v in item.items() if k != "manual"}
+            manual = None
         status = "missed" if item["day"] < today.isoformat() else "planned"
         if manual is not None:
             status = "done" if manual["minutes"] >= item["minutes"] else "shortened"
@@ -261,16 +267,13 @@ def month_view(session, profile, requested=None, simulation=False, active=None):
 
 def coach_context(session, profile, simulation=False):
     today = local_day()
-    start = monday(today)
-    result = []
-    for offset in (-7, 0, 7):
-        row = _row(session, profile, start + timedelta(days=offset))
-        if row and row.plan:
-            result.append({
-                "week": row.week, "focus": row.plan["focus"], "phases": row.plan["phases"],
-                "sessions": _sessions(session, profile, row, today, simulation),
-            })
-    return result
+    weeks = session.scalars(select(TrainingWeek).where(
+        TrainingWeek.profile_id == profile, TrainingWeek.revision > 0).order_by(TrainingWeek.week)).all()
+    days = {item["workout_id"]: item["day"] for row in weeks for item in row.plan["sessions"] if item["workout_id"]}
+    reports = _reports(session, profile, days, simulation)
+    return [{"week": row.week, "focus": row.plan["focus"], "phases": row.plan["phases"],
+             "availability": row.plan["availability"], "explanation": row.plan["explanation"],
+             "sessions": _sessions(session, profile, row, today, simulation, reports=reports)} for row in weeks]
 
 
 def _inputs(session, profile, request, simulation, active):
@@ -306,7 +309,8 @@ def _inputs(session, profile, request, simulation, active):
     recent = insights.listing(session, profile, mode=mode, limit=5)["items"]
     source = {**service.brief(report), "source": insights.link(report)} if report else None
     fingerprint = hashlib.sha256(json.dumps({
-        "date": now.isoformat(), "goal": goal.model_dump(mode="json"), "weight": current.weight_kg,
+        "date": now.isoformat(), "goal": goal.model_dump(mode="json", exclude={"tracking"} if goal.tracking is None else set()),
+        "weight": current.weight_kg,
         "limits": limits, "current": current_entries, "previous": previous_entries,
         "version": row.revision if row else 0, "recent": recent, "report": source,
     }, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -435,8 +439,9 @@ def outdoor(session, profile, week, identifier, payload, simulation=False, activ
     item = next((item for item in row.plan["sessions"] if item["id"] == identifier), None)
     if not item or item["venue"] != "outdoor" or item["day"] > today.isoformat():
         raise ProfileConflict("Cette séance dehors ne peut pas recevoir de bilan pour le moment.")
-    values = payload.model_dump(exclude={"revision"})
-    if item.get("manual") != values:
+    values = {**payload.model_dump(exclude={"revision"}), "mode": "simulation" if simulation else "reel"}
+    previous = item.get("manual")
+    if {"mode": values["mode"], **(previous or {})} != values:
         if row.revision != payload.revision:
             raise ProfileConflict("La semaine a changé. Rechargez-la avant de modifier ce bilan.")
         row.plan = {**row.plan, "sessions": [{**entry, "manual": values} if entry["id"] == identifier else entry
