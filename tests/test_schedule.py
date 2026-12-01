@@ -13,7 +13,7 @@ from backend.app import create_app
 from backend.coach import schedule_guidance, tools
 from backend.recording.metrics import VERSION
 from backend.storage.models import RecordedEntry, RecordedSession
-from tests.test_coach import Connected, completed
+from tests.test_coach import Connected, capture_transport, completed
 
 
 class ScheduleTests(unittest.TestCase):
@@ -223,6 +223,8 @@ class ScheduleTests(unittest.TestCase):
                          ("2026-11-30", "2026-12-06", 3))
         self.assertEqual((data["week"]["active_minutes"], data["month"]["active_minutes"]), (32, 52))
         self.assertEqual([i["id"] for i in data["week"]["observations"]], [outdoor["id"], linked])
+        self.assertEqual([i["href"] for i in data["week"]["observations"]],
+                         ["#/planning?semaine=2026-11-30&jour=2026-11-30", f"#/bilans/{linked}"])
         self.assertEqual(self.client.get(goal_url + "/progress?on=2026-12-01").json()["month"]["value"], 1)
         with patch.object(self.runtime, "simulation", True):
             sim = self.client.get(progress_url).json()
@@ -276,6 +278,11 @@ class ScheduleTests(unittest.TestCase):
         continuous = read("continuous_minutes", target=30, min_speed_kmh=7)["week"]
         self.assertAlmostEqual(continuous["value"] * 60, 2, places=4)
         self.assertEqual(continuous["quality"], "partial")
+        observed = {item["id"]: item["value"] for item in continuous["observations"]}
+        self.assertAlmostEqual(observed[measured] * 60, 2)
+        self.assertIsNone(observed[missing])
+        empty = self.client.get(goal_url + "/progress?on=2020-01-01").json()["week"]
+        self.assertEqual((empty["value"], empty["quality"]), (None, "unavailable"))
         self.assertEqual(read("active_minutes", target=90)["week"]["value"], 40)
         qualitative = read("observations")
         self.assertIsNone(qualitative["comparison"])
@@ -301,3 +308,28 @@ class ScheduleTests(unittest.TestCase):
             found.extend(i["id"] for i in page["training_history"])
             offset = page["next_offset"]
         self.assertCountEqual(found, old_ids)
+
+        # Le bilan de la deuxième page ne figure ni dans les activités récentes ni dans
+        # le contexte initial. Son lien doit rester ouvrable après relecture du chat.
+        self.day = date(2027, 1, 4)
+        async def cite_archive(_token, payload):
+            output = json.loads(payload["input"][-1]["output"])
+            if "training_history" not in output:
+                yield completed([{"type": "function_call", "name": "get_training_period", "call_id": "archive",
+                                  "arguments": '{"day":"2026-08-01","offset":24}'}])
+                return
+            item = output["training_history"][0]
+            initial = json.loads(payload["input"][1]["content"])
+            recent = initial["activities"]["recent"][0]["source"]
+            yield {"type": "response.output_text.delta",
+                   "delta": f"[Août]({item['href']}) et [dernier bilan]({recent['href']})."}
+            yield completed()
+
+        self.runtime.transport = capture_transport(cite_archive)
+        base = "/api/profiles/arnaud/coach/conversations"
+        conversation = self.client.post(base, json={}).json()["id"]
+        self.client.post(f"{base}/{conversation}/messages",
+                         json={"request_id": uuid4().hex, "text": "Retrouve mon bilan d’août."}).raise_for_status()
+        turn = self.client.get(f"{base}/{conversation}").json()["items"][0]
+        self.assertEqual(turn["status"], "completed")
+        self.assertEqual([s["href"] for s in turn["sources"]], [f"#/bilans/{found[24]}", f"#/bilans/{current}"])

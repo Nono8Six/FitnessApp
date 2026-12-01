@@ -1,5 +1,6 @@
 import { api, ApiError, isRecord } from './api'
 import { apiPath } from './environment'
+import { isPlanningDayLink } from './router'
 import { isPreview, isWorkout, isWorkoutInput, type Preview, type Workout, type WorkoutInput } from './workouts'
 
 export const MAX_COACH_MESSAGE_LENGTH = 50_000
@@ -40,7 +41,8 @@ const isQuestion = (v: unknown): v is Question => isRecord(v) && typeof v.label 
 const isConversation = (v: unknown): v is Conversation => isRecord(v) && typeof v.id === 'string' && typeof v.title === 'string' && dates(v)
   && nullableText(v.archived_at)
 const isSource = (v: unknown): v is Source => isRecord(v) && typeof v.id === 'string' && typeof v.name === 'string'
-  && Number.isInteger(v.version) && typeof v.href === 'string' && /^(#\/seances\/[a-f0-9]{32}\?version=\d+|#\/bilans\/[a-f0-9]{32})$/.test(v.href)
+  && Number.isInteger(v.version) && typeof v.href === 'string'
+  && (/^(#\/seances\/[a-f0-9]{32}\?version=\d+|#\/bilans\/[a-f0-9]{32})$/.test(v.href) || isPlanningDayLink(v.href))
 export const isTurn = (v: unknown): v is Turn => isRecord(v) && typeof v.id === 'string' && typeof v.conversation_id === 'string'
   && typeof v.request_id === 'string' && typeof v.user_text === 'string' && typeof v.answer === 'string'
   && ['running', 'completed', 'interrupted', 'failed'].includes(String(v.status)) && nullableText(v.error) && nullableText(v.model)

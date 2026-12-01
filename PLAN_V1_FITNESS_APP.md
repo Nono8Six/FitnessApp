@@ -25,18 +25,18 @@ Deux profils peuvent préparer le même 10 km avec des semaines différentes. Le
 
 ## 3. Afficher les progrès à partir des bilans
 
-Les bilans du Planning et le calcul par période sont livrés. L’affichage de la progression dans Aujourd’hui reste à construire.
+Aujourd’hui et le coach présentent le résultat du repère confirmé et les séances retenues sur sa période.
 
 1. **Bilans visibles dans le Planning — livré sur `main`.** En Semaine et en Mois, les séances réalisées apparaissent à leur date locale, même sans programme accepté. Un bilan rattaché à une séance programmée le même jour apparaît une seule fois. Chaque bilan du jour peut être ouvert séparément. Le calendrier suit le profil affiché et le mode réel ou simulé.
 2. **Calcul du repère confirmé — livré sur `main`.** Dans **Mon objectif**, la personne confirme la mesure, la cible, la période et l’inclusion des séances écourtées ou hors programme. Les anciens repères conservent leur texte. Le serveur calcule la semaine civile et le mois à partir des bilans du profil et des sorties déclarées dans le mode actif. Il distingue séances, durée active, distance cumulée, plus longue distance et plus long passage à une vitesse mesurée. Pour un repère qualitatif, il restitue les séances et ressentis datés. Le coach reçoit l’objectif, les résultats et l’historique des séances prévues et effectuées. Quand cet historique est volumineux, le chat reçoit un index de tous les mois et peut consulter chacun en détail.
-3. **Afficher le résultat et ses sources.** Dans Aujourd’hui, montrer l’objectif, le repère, le résultat et la prochaine action. Les séances qui expliquent le résultat sont ouvrables depuis le Planning ou Bilans. Le coach utilise les mêmes calculs et peut citer les bilans qui justifient son retour.
+3. **Afficher le résultat et ses sources — livré sur `main`.** Dans Aujourd’hui, **Mon objectif** affiche la semaine ou le mois du repère confirmé, le résultat et la prochaine séance programmée. Chaque séance retenue ouvre son bilan ou, pour une sortie déclarée, son jour dans le Planning. Les ressentis sont datés et les mesures manquantes ou partielles sont signalées. Le coach utilise le même calcul et peut citer les sources actuelles et anciennes.
 4. **Vérifier le parcours sur téléphone et PC.** Garder les actions et les informations essentielles lisibles dans les composants existants. Prévoir une première utilisation sans bilan, des mesures partielles et un chargement en échec avec possibilité de réessayer. [Référence d’interface](DESIGN.md)
 
 ### Critères de livraison
 
-- [ ] Avec deux séances valides sur un objectif de trois séances par semaine, Aujourd’hui et le coach indiquent deux sur trois. Les totaux semaine et mois sont vérifiés autour d’un changement de période.
+- [x] Avec deux séances valides sur un objectif de trois séances par semaine, Aujourd’hui et le coach indiquent deux sur trois. Les totaux semaine et mois sont vérifiés autour d’un changement de période. Parcours vérifié dans Chrome avec un transport de test pour le coach.
 - [x] Une séance écourtée ou hors programme contribue selon le repère confirmé. Une séance manquée reste visible au planning. Les séances simulées restent séparées des résultats réels.
-- [ ] Pour la course en continu, afficher une durée seulement quand les mesures établissent la continuité. Si un bilan est incomplet, expliquer ce qui manque. Une estimation du temps couru n’est jamais présentée comme une mesure.
+- [x] Pour la course en continu, afficher une durée seulement quand les mesures établissent la continuité. Si un bilan est incomplet, expliquer ce qui manque. Une estimation du temps couru n’est jamais présentée comme une mesure.
 - [ ] Une séance difficile ou manquée mène à une proposition expliquée, vérifiable dans le planning, avec confirmation avant modification.
 - [ ] Vérifier sur deux profils avec le même événement et des niveaux différents que les séances, bilans et progrès correspondent au profil affiché.
 

@@ -11,7 +11,7 @@ import { dayText, useSchedule } from '../lib/schedule'
 import { useLibrary } from '../lib/workouts'
 import { StartButton } from './Direct'
 import { RecordingRows } from './Reports'
-import { TodayGoal } from './TrainingGoal'
+import { TodayGoal } from './TodayGoal'
 
 export function Today({ profile }: { profile: string }) {
   const today = useToday()
@@ -34,9 +34,9 @@ export function Today({ profile }: { profile: string }) {
           : !planned && state.status === 'error' ? <WorkoutError message={state.message} retry={reload} />
           : <>
             <div className="today-cover">
-              <h2 className="flex items-center gap-2 text-footnote font-semibold"><RunIcon size={20} className="text-accent" />Prochaine séance</h2>
+              <h2 className="flex items-center gap-2 text-footnote font-semibold"><RunIcon size={20} className="text-accent" />{planned || selected ? 'Prochaine séance' : 'Séance du jour'}</h2>
               <div className="today-cover-content">
-                <h3>{planned?.name ?? selected?.name ?? 'Aucune séance prévue'}</h3>
+                <h3>{planned?.name ?? selected?.name ?? 'Aucune séance prévue aujourd’hui'}</h3>
                 <a href={sessionLink} className={selected ? 'today-detail-link' : 'today-choose'}>
                   {sessionAction}<ArrowRight size={17} aria-hidden />
                 </a>
@@ -53,7 +53,7 @@ export function Today({ profile }: { profile: string }) {
           </>}
       </section>
       <div className="grid min-w-0 content-start gap-7">
-        <TodayGoal profile={profile} />
+        <TodayGoal profile={profile} today={today} />
         <section aria-label="Planning">
           <SectionHeader title="Planning" />
           {planning.state.status === 'error' ? <WorkoutError message={planning.state.message} retry={planning.reload} />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, isRecord } from './api'
 import { isWorkout, type Workout } from './workouts'
-import { isGoal, type TrainingGoal } from './goals'
+import { isGoal, readGoalProgress, type TrainingGoal } from './goals'
 
 export type Venue = 'treadmill' | 'outdoor'
 export interface Availability { weekdays: number[]; minutes: number; venue: Venue | 'both'; baseline: string }
@@ -114,6 +114,8 @@ function useScheduleRead<T>(profile: string, period: string | undefined, read: (
 
 export const useSchedule = (profile: string, week?: string) => useScheduleRead(profile, week, readSchedule)
 export const useScheduleMonth = (profile: string, month?: string) => useScheduleRead(profile, month, readScheduleMonth)
+// Un changement de jour relance la lecture. Le serveur fixe les bornes civiles.
+export const useGoalProgress = (profile: string, today: string) => useScheduleRead(profile, today, readGoalProgress)
 
 const dayFormatter = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 const weekdayFormatter = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })

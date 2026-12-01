@@ -1,4 +1,5 @@
 import { api, isRecord } from './api'
+import { parse } from './router'
 
 export interface GoalDraft {
   description: string
@@ -55,9 +56,54 @@ function isAdvice(value: unknown): value is GoalAdvice {
 }
 
 const goalUrl = (profile: string) => `/api/profiles/${encodeURIComponent(profile)}/goal`
-const isGoalOrEmpty = (value: unknown): value is TrainingGoal | null => value === null || isGoal(value)
+export interface GoalObservation {
+  id: string
+  name: string
+  day: string
+  href: string
+  venue: 'treadmill' | 'outdoor'
+  planned_id: string | null
+  status: 'done' | 'shortened'
+  active_s: number
+  feeling: number | null
+  value?: number | null
+}
+export interface GoalPeriod {
+  start: string
+  end: string
+  value: number | null
+  quality: 'unconfigured' | 'observations' | 'complete' | 'partial' | 'unavailable'
+  quality_note?: string | null
+  incomplete_ids?: string[]
+  observations: GoalObservation[]
+}
+interface GoalProgress {
+  goal: TrainingGoal | null
+  week: GoalPeriod
+  month: GoalPeriod
+  next_session: { week: string; day: string; name: string } | null
+}
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+function isObservation(v: unknown): v is GoalObservation {
+  if (!isRecord(v) || typeof v.id !== 'string' || typeof v.name !== 'string' || !isDay(v.day) || typeof v.href !== 'string') return false
+  const route = parse(v.href)
+  const validLink = v.venue === 'treadmill' ? route.name === 'report' && route.id === v.id
+    : v.venue === 'outdoor' && route.name === 'planning' && !!route.week && route.day === v.day
+  return validLink && (v.status === 'done' || v.status === 'shortened') && isNumber(v.active_s)
+    && (v.feeling === null || isNumber(v.feeling)) && (v.value == null || isNumber(v.value))
+    && (v.planned_id === null || typeof v.planned_id === 'string')
+}
+const isPeriod = (v: unknown): v is GoalPeriod => isRecord(v) && isDay(v.start) && isDay(v.end)
+  && (v.value === null || isNumber(v.value)) && (v.quality_note == null || typeof v.quality_note === 'string')
+  && ['unconfigured', 'observations', 'complete', 'partial', 'unavailable'].includes(String(v.quality))
+  && (v.incomplete_ids === undefined || Array.isArray(v.incomplete_ids) && v.incomplete_ids.every(id => typeof id === 'string'))
+  && Array.isArray(v.observations) && v.observations.every(isObservation)
+const isProgress = (v: unknown): v is GoalProgress => isRecord(v) && (v.goal === null || isGoal(v.goal))
+  && isPeriod(v.week) && isPeriod(v.month) && (v.next_session === null || isRecord(v.next_session)
+    && isDay(v.next_session.week) && isDay(v.next_session.day) && typeof v.next_session.name === 'string')
 
-export const readGoal = (profile: string) => api(goalUrl(profile), { validate: isGoalOrEmpty })
+export const readGoalProgress = (profile: string) => api(`${goalUrl(profile)}/progress`, { validate: isProgress })
 export const saveGoal = (profile: string, body: TrainingGoal) =>
   api(goalUrl(profile), { method: 'PATCH', body, validate: isGoal })
 export const suggestGoal = (profile: string, body: GoalDraft & { clarification?: string }) =>

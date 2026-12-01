@@ -46,7 +46,10 @@ def read_progress(profile_id: str, request: Request,
     runtime = request.app.state.coach
     with goal_storage(), runtime.database.transaction() as session:
         data = progress.context(session, profile_id, runtime.simulation, on)
-        return {"goal": data["active_training_goal"], **data["goal_progress"]}
+        upcoming = next(({"week": week["week"], "day": entry["day"], "name": entry["name"]}
+                         for week in data["training_schedule"] for entry in week["sessions"]
+                         if entry["status"] in {"planned", "in_progress"}), None)
+        return {"goal": data["active_training_goal"], "next_session": upcoming, **data["goal_progress"]}
 
 
 @router.post("/suggest")

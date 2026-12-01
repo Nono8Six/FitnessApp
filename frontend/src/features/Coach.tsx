@@ -327,7 +327,8 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
               </div>
               {turn.sources.length > 0 && <div className="mt-3 flex flex-wrap gap-2" aria-label="Séances consultées">{turn.sources.map(s => <a key={`${s.id}:${s.version}`} href={s.href}
                 className="pressable inline-flex min-h-11 max-w-full flex-wrap items-center gap-1.5 rounded-[12px] bg-fill-3 py-1.5 pr-3 pl-2.5 text-footnote font-medium wrap-anywhere text-accent">
-                <LibraryIcon size={15} />{s.name}<span className="text-label-2">{s.href.startsWith('#/bilans/') ? 'Bilan' : `v${s.version}`}</span></a>)}</div>}
+                <LibraryIcon size={15} />{s.name}<span className="text-label-2">{s.href.startsWith('#/planning?') ? 'Planning'
+                  : s.href.startsWith('#/bilans/') ? 'Bilan' : `v${s.version}`}</span></a>)}</div>}
               {turn.status !== 'running' && turn.status !== 'completed' && <div role="status" className="mt-4 rounded-[12px] bg-orange/15 px-4 py-3 text-subhead text-orange">
                 <p className="font-semibold">{turn.status === 'interrupted' ? 'Réponse interrompue' : 'Réponse échouée'} · incomplète</p>
                 <p className="mt-0.5">{turn.error_message ?? 'Le texte reçu a été conservé.'}</p>

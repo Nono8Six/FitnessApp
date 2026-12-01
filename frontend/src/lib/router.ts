@@ -81,6 +81,11 @@ export function navigate(to: string) {
   if (location.hash !== to) location.hash = to
 }
 
+export function isPlanningDayLink(to: string) {
+  const route = parse(to)
+  return route.name === 'planning' && !!route.week && !!route.day
+}
+
 export function useRoute() {
   const [route, setRoute] = useState(() => parse(location.hash))
   useEffect(() => {

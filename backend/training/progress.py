@@ -20,6 +20,7 @@ def _history(session, profile, mode, weeks):
                 planned[entry["report"]["id"]] = entry["id"]
             if manual := entry.get("manual"):
                 history.append({"id": entry["id"], "venue": "outdoor", "day": entry["day"],
+                                "href": f"#/planning?semaine={week['week']}&jour={entry['day']}",
                                 "name": entry["name"], "status": entry["status"], "planned_id": entry["id"],
                                 "active_s": manual["minutes"] * 60, "distance_km": manual.get("km"),
                                 "feeling": manual.get("feeling")})
@@ -35,7 +36,7 @@ def _history(session, profile, mode, weeks):
     for row in rows:
         outcome = schedule.record_status(row)
         local = datetime.fromisoformat(row.started_at).astimezone()
-        history.append({"id": row.id, "venue": "treadmill", "day": local.date().isoformat(),
+        history.append({"id": row.id, "venue": "treadmill", "day": local.date().isoformat(), "href": f"#/bilans/{row.id}",
                         "started_at": row.started_at, "name": row.name, "phase": row.checkpoint["phase"],
                         "workout_id": row.workout_id, "version": row.version,
                         "planned_id": planned.get(row.id), "status": outcome[0] if outcome else row.checkpoint["phase"],
@@ -80,8 +81,8 @@ def _period(start, end, items, measures, rule):
     selected = [item for item in items if start.isoformat() <= item["day"] < end.isoformat()]
     result = {"start": start.isoformat(), "end": (end - timedelta(days=1)).isoformat(),
               "sessions": len(selected), "active_minutes": round(sum(i["active_s"] for i in selected) / 60, 3),
-              "observations": [{"id": i["id"], "day": i["day"], "name": i["name"], "venue": i["venue"],
-                                "status": i["status"], "active_s": i["active_s"], "feeling": i["feeling"]} for i in selected]}
+              "observations": [{k: i[k] for k in ("id", "day", "name", "venue", "href", "planned_id",
+                                                  "status", "active_s", "feeling")} for i in selected]}
     if not rule or rule.metric == "observations":
         return {**result, "value": None, "quality": "observations" if rule else "unconfigured"}
     if rule.metric == "sessions":
@@ -89,10 +90,12 @@ def _period(start, end, items, measures, rule):
     if rule.metric == "active_minutes":
         return {**result, "value": result["active_minutes"], "quality": "complete"}
     readings = [measures[item["id"]] for item in selected]
+    for observation, (value, _) in zip(result["observations"], readings):
+        observation["value"] = value
     known = [v for v, _ in readings if v is not None]
     missing = [i["id"] for i, (value, partial) in zip(selected, readings) if partial or value is None]
     value = sum(known) if rule.metric == "distance_km" else max(known, default=0.)
-    unavailable = bool(readings) and not known
+    unavailable = not known and (bool(readings) or rule.metric in {"continuous_minutes", "longest_distance_km"})
     note = None
     if missing:
         note = ("Un passage continu exige des vitesses mesurées sans interruption. Une sortie déclarée ne contient pas cette série."
@@ -141,7 +144,7 @@ def context(session, profile, simulation, on: date | None = None):
     weeks = schedule.coach_context(session, profile, simulation)
     history = _history(session, profile, mode, weeks)
     progress = _progress(session, on or schedule.local_day(), history, goal.tracking if goal else None)
-    return {"active_training_goal": goal.model_dump(exclude={"revision"}) if goal else None,
+    return {"active_training_goal": goal.model_dump() if goal else None,
             "training_schedule": weeks, "training_history": history,
             "goal_progress": {"mode": mode, **progress}}
 

@@ -1,13 +1,9 @@
-import { CalendarDays, Pencil, Target } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CoachIcon } from '../components/Icons'
-import { Button, Group, Row, SectionHeader, Sheet, Skeleton, Tile } from '../components/ui'
-import { WorkoutError } from '../components/WorkoutSummary'
+import { Button, Sheet } from '../components/ui'
 import { ApiError, errorMessage } from '../lib/api'
-import { metrics, readGoal, saveGoal, suggestGoal, type GoalAdvice, type Metric, type Tracking, type TrainingGoal } from '../lib/goals'
-import { href } from '../lib/router'
+import { metrics, saveGoal, suggestGoal, type GoalAdvice, type Metric, type Tracking, type TrainingGoal } from '../lib/goals'
 
-const dateLabel = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' })
 const fieldClass = 'block min-h-12 w-full min-w-0 rounded-[12px] bg-surface-2 px-3.5 py-3 text-[16px] leading-snug text-label placeholder:text-label-3 disabled:text-label-2'
 const labelClass = 'mb-2 block text-subhead font-semibold text-label'
 
@@ -168,50 +164,4 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
       {conflict && <Button type="button" size="md" variant="plain" onClick={reload}>Recharger l’objectif</Button>}
     </form>
   </Sheet>
-}
-
-export function TodayGoal({ profile }: { profile: string }) {
-  const [goal, setGoal] = useState<TrainingGoal | null>()
-  const [attempt, setAttempt] = useState(0)
-  const [error, setError] = useState('')
-  const [editing, setEditing] = useState(false)
-  const [notice, setNotice] = useState('')
-  useEffect(() => {
-    let current = true
-    readGoal(profile).then(value => { if (current) setGoal(value) })
-      .catch(err => { if (current) setError(errorMessage(err)) })
-    return () => { current = false }
-  }, [profile, attempt])
-
-  const reload = () => {
-    setEditing(false)
-    setError('')
-    setGoal(undefined)
-    setAttempt(value => value + 1)
-  }
-
-  return <section aria-label="Mon objectif">
-    <SectionHeader title="Mon objectif" />
-    {error ? <WorkoutError message={error} retry={reload} />
-      : goal === undefined ? <Skeleton label="Chargement de l’objectif" />
-      : <Group>
-        <Row leading={<Tile><Target size={18} aria-hidden /></Tile>}
-          title={goal ? <span className="font-semibold">{goal.description}</span> : 'Définir mon objectif'}
-          subtitle={goal ? <div className="wrap-anywhere">
-            <p>{goal.milestone}</p>
-            {goal.target_date && <p className="mt-1 flex items-center gap-1.5">
-              <CalendarDays size={14} className="shrink-0" aria-hidden />
-              <time dateTime={goal.target_date}>{dateLabel.format(new Date(goal.target_date))}</time>
-            </p>}
-          </div> : 'Le coach s’en servira pour te suivre.'}
-          onClick={() => setEditing(true)}
-          trailing={goal && <Pencil size={17} aria-hidden />}
-          chevron={!goal} />
-        {goal && <Row leading={<Tile color="var(--color-speed)"><CoachIcon size={17} aria-hidden /></Tile>}
-          title="Faire le point avec le coach" href={href.coachProgress} />}
-      </Group>}
-    <span role="status" className="sr-only">{notice}</span>
-    {editing && goal !== undefined && <GoalEditor profile={profile} goal={goal} close={() => setEditing(false)}
-      reload={reload} saved={value => { setGoal(value); setEditing(false); setNotice('Objectif enregistré.') }} />}
-  </section>
 }
