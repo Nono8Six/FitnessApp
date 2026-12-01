@@ -1,10 +1,10 @@
 import { ChevronsUpDown, Minus, Plus } from 'lucide-react'
-import { useId, type ReactNode } from 'react'
+import { useId, useRef, type ComponentProps, type ReactNode } from 'react'
 import { Menu } from '../../components/Menu'
 import { Group } from '../../components/ui'
 import { clock } from '../../lib/format'
 import { KIND_LABEL, type Step } from '../../lib/workouts'
-import { fieldText, isCycle, seconds, withRepeat, type Entry } from './sequence'
+import { fieldText, isCycle, repeatError, seconds, withRepeat, type Entry } from './sequence'
 
 export function MenuRow<T extends string>({ title, label, value, options, empty, onChange }: {
   title: string; label: string; value: T | null; options: Record<T, string>; empty?: string; onChange: (value: T | null) => void
@@ -32,23 +32,33 @@ export function NumberNudges({ label, value, min, max, increment, onChange, chil
   </div>
 }
 
+export function EditorNumberInput({ value, raw, integer, onValueChange, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & {
+  value: number; raw?: string; integer?: boolean; onValueChange: (value: number, text: string) => void
+}) {
+  const firstTap = useRef(false)
+  const formatted = Number.isFinite(value) ? String(Number(value.toFixed(4))).replace('.', ',') : ''
+  return <input {...props} type="text" inputMode={integer ? 'numeric' : 'decimal'} autoComplete="off" value={raw ?? formatted}
+    onPointerDown={e => { firstTap.current = document.activeElement !== e.currentTarget }}
+    onFocus={e => e.currentTarget.select()}
+    onClick={e => { if (firstTap.current) e.currentTarget.select(); firstTap.current = false }}
+    onChange={e => {
+      const text = e.target.value
+      const valid = integer ? /^\d+$/ : /^\d+(?:[.,]\d*)?$|^[.,]\d+$/
+      const numeric = valid.test(text.trim()) ? Number(text.replace(',', '.')) : NaN
+      onValueChange(Number.isFinite(numeric) ? numeric : NaN, text)
+    }} />
+}
+
 function NumericControl({ label, unit, value, raw, increment, min, max, error, onChange }: {
   label: string; unit: string; value: number; raw?: string; increment: number; min: number; max: number; error?: string
   onChange: (value: number, text?: string) => void
 }) {
   const errorId = useId()
-  const formatted = Number.isFinite(value) ? String(Number(value.toFixed(4))).replace('.', ',') : ''
   return <div className="block-parameter">
     <label className="min-w-0 flex-1 text-subhead font-semibold" htmlFor={errorId + '-input'}>{label}</label>
     <div className="block-parameter-value">
-      <input id={errorId + '-input'} aria-label={`${label} (${unit})`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
-        inputMode={unit === 'fois' ? 'numeric' : 'decimal'} autoComplete="off" value={raw ?? formatted}
-        onFocus={e => e.currentTarget.select()} onChange={event => {
-          const text = event.target.value
-          const valid = unit === 'fois' ? /^\d+$/ : /^\d+(?:[.,]\d*)?$|^[.,]\d+$/
-          const numeric = valid.test(text.trim()) ? Number(text.replace(',', '.')) : NaN
-          onChange(Number.isFinite(numeric) ? numeric : NaN, text)
-        }} />
+      <EditorNumberInput id={errorId + '-input'} aria-label={`${label} (${unit})`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
+        integer={unit === 'fois'} value={value} raw={raw} onValueChange={onChange} />
       <span>{unit}</span>
     </div>
     <NumberNudges label={label} value={value} min={min} max={max} increment={increment} onChange={onChange} />
@@ -59,7 +69,7 @@ function NumericControl({ label, unit, value, raw, increment, min, max, error, o
 export function BlockFields({ entry, maxRepeat, onChange, errorAt }: { entry: Entry; maxRepeat: number; onChange: (e: Entry) => void; errorAt: (field: string) => string | undefined }) {
   if (isCycle(entry)) {
     const setCount = (n: number, raw?: string) => onChange(withRepeat(entry, n, raw))
-    const countError = entry.repeat > maxRepeat ? `Ce cycle peut compter jusqu’à ${maxRepeat} tour${maxRepeat > 1 ? 's' : ''} dans cette séance (120 segments maximum).` : errorAt('repeat')
+    const countError = repeatError(entry.repeat, maxRepeat) ?? errorAt('repeat')
     const total = seconds(entry)
     return <>
       <Group><NumericControl label="Répéter" unit="fois" value={entry.repeat} raw={entry.fields.Répéter}

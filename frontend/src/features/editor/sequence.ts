@@ -46,6 +46,11 @@ export function fieldText(fields: TextFields, label: string, raw?: string) {
 export const withRepeat = (cycle: CycleEntry, repeat: number, raw?: string): CycleEntry =>
   ({ ...cycle, repeat, fields: fieldText(cycle.fields, 'Répéter', raw) })
 
+export function repeatError(repeat: number, max: number) {
+  if (!Number.isInteger(repeat) || repeat < 1) return 'Saisissez un nombre entier à partir de 1.'
+  if (repeat > max) return `Cette répétition peut compter jusqu’à ${max} tour${max > 1 ? 's' : ''} (120 segments par séance).`
+}
+
 // L’index désigne un intervalle dans la liste telle qu’elle apparaît avant le dépôt.
 export type Place = { parent: number | null; index: number }
 export function moveEntry(entries: Entry[], key: number, to: Place): { entries: Entry[]; error?: string } {

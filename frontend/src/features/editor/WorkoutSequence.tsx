@@ -6,9 +6,9 @@ import { ProgrammeMini } from '../../components/charts'
 import { clock, dec1 } from '../../lib/format'
 import type { ValidationIssue } from '../../lib/api'
 import { isHard, KIND_LABEL, type Preview, type Step } from '../../lib/workouts'
-import { BlockFields, NumberNudges } from './BlockFields'
+import { BlockFields, EditorNumberInput, NumberNudges } from './BlockFields'
 import { DropBand, MoveHandle, MoveSheet, SequenceDrag } from './SequenceDrag'
-import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, reservedSegments, seconds, segments, stepEntry, toFields, toItem, tours, withRepeat, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
+import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, repeatError, reservedSegments, seconds, segments, stepEntry, toFields, toItem, tours, withRepeat, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
 
 type Phase = Step['kind'] | 'repeat'
 const icons = { warmup: Sunrise, run: Activity, steady: Waves, recover: Footprints, cooldown: Flag, repeat: Repeat2 }
@@ -64,25 +64,38 @@ function EditBlockButton({ entry, position, issue, onEdit }: {
 
 function CycleHeader({ cycle, index, compact, open, issue, maxRepeat, onActivate, onRepeat }: {
   cycle: CycleEntry; index: number; compact: boolean; open: boolean; issue: boolean; maxRepeat: number
-  onActivate: () => void; onRepeat: (count: number) => void
+  onActivate: () => void; onRepeat: (count: number, raw?: string) => void
 }) {
   const actionId = 'edit-block-' + cycle.key
   const durationId = 'duration-block-' + cycle.key
-  const countText = tourLabel(cycle.repeat)
+  const countError = repeatError(cycle.repeat, maxRepeat)
+  const issueText = countError ?? (issue ? 'À corriger' : undefined)
+  const issueId = 'cycle-issue-' + cycle.key
+  const countText = tourLabel(countError ? NaN : cycle.repeat)
   return <>
     <button id={actionId} type="button" className="cycle-heading-action" onClick={onActivate}
       aria-label={compact ? `Répétition du bloc ${index + 1} · ${countText}` : `Modifier le bloc ${index + 1} · Répétition`}
-      aria-describedby={issue ? `${durationId} cycle-issue-${cycle.key}` : durationId}
+      aria-describedby={issueText ? `${durationId} ${issueId}` : durationId}
       aria-expanded={compact ? open : undefined} aria-controls={compact ? 'cycle-steps-' + cycle.key : undefined}>
       {compact && <ChevronRight size={17} aria-hidden />}
       <span><strong className="sequence-name">{open ? 'Répétition' : countText}</strong>
         {!compact && <small>{cycle.steps.length} étape{cycle.steps.length === 1 ? '' : 's'} par tour</small>}</span>
     </button>
     {open && <NumberNudges label={`les tours du bloc ${index + 1}`} value={cycle.repeat} min={1} max={maxRepeat} increment={1} onChange={onRepeat}>
-      <output aria-live="polite" aria-atomic="true">{countText}</output>
+      <span className="cycle-count-entry">
+        <EditorNumberInput integer value={cycle.repeat} raw={cycle.fields.Répéter} onValueChange={onRepeat}
+          aria-label={`Nombre de tours du bloc ${index + 1}`} aria-invalid={!!countError} aria-describedby={countError ? issueId : undefined}
+          enterKeyHint="done" onKeyDown={e => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            if (countError) e.currentTarget.select()
+            else e.currentTarget.blur()
+          }} />
+        <output aria-live="polite" aria-atomic="true">{countText}</output>
+      </span>
     </NumberNudges>}
-    <label htmlFor={actionId} id={durationId} className="sequence-duration cycle-duration"><span className="sr-only">Durée totale </span>{time(seconds(cycle))}</label>
-    {issue && <span id={'cycle-issue-' + cycle.key} className="cycle-issue text-red">À corriger</span>}
+    <label htmlFor={actionId} id={durationId} className="sequence-duration cycle-duration"><span className="sr-only">Durée totale </span>{countError ? '—' : time(seconds(cycle))}</label>
+    {issueText && <span id={issueId} className="cycle-issue text-red">{issueText}</span>}
   </>
 }
 
@@ -108,7 +121,10 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
   const expanded = entries.reduce((sum, e) => sum + segments(e), 0)
   const reserved = entries.reduce((sum, e) => sum + reservedSegments(e), 0)
   const remaining = Math.max(0, 120 - reserved)
-  const maxRepeat = (cycle: CycleEntry) => Math.max(1, Math.floor((120 - reserved + reservedSegments(cycle)) / cycle.steps.length))
+  const maxRepeat = (cycle: CycleEntry) => {
+    const otherSegments = entries.reduce((sum, e) => e.key === cycle.key ? sum : sum + reservedSegments(e), 0)
+    return Math.max(1, Math.floor((120 - otherSegments) / cycle.steps.length))
+  }
   const setList = (next: Entry[], container?: CycleEntry) => {
     if (!container) onChange(next)
     else if (next.every(isStep)) onChange(entries.map(e => e.key === container.key ? { ...container, steps: next } : e))
@@ -157,7 +173,7 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
       <MoveHandle entry={e} position={position} disabled={!container && entries.length === 1} onChoose={() => setChoosing(e)} />
       {isCycle(e) ? <CycleHeader cycle={e} index={i} compact={compact} open={open} issue={issue} maxRepeat={maxRepeat(e)}
         onActivate={compact ? () => setCycleOpen(e.key, !open) : edit}
-        onRepeat={repeat => setList(entries.toSpliced(i, 1, withRepeat(e, repeat)))} />
+        onRepeat={(repeat, raw) => setList(entries.toSpliced(i, 1, withRepeat(e, repeat, raw)))} />
         : <EditBlockButton entry={e} position={position} issue={issue} onEdit={edit} />}
       <Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={17} />} items={[
         ...(mobileCycle ? [{ label: 'Modifier le nombre de tours', icon: <Repeat2 size={17} />, onSelect: edit }] : []),
