@@ -50,4 +50,6 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 
 - Synchronisation sortante Foulée retirée, données existantes conservées. Brouillons de séance repris par profil et version. L’accueil distingue une sélection libre d’une séance prévue. Un changement de profil depuis un bilan ouvre son historique.
 
+- L’outil Windows **Sauvegardes Fitness.cmd** copie la base du mode choisi et permet de restaurer un fichier vérifié, serveur arrêté. Une copie préalable protège les données remplacées.
+
 **Plan général archivé.** Les autres briques de FitnessApp restent consultables dans le [plan V1 général du 27 novembre](https://github.com/Nono8Six/FitnessApp/blob/4804a3e923ff6568bea9502f88e34e88f28eef97/PLAN_V1_FITNESS_APP.md).

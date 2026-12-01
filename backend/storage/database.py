@@ -2,6 +2,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
+import sqlite3
 
 from alembic import command
 from alembic.config import Config
@@ -21,12 +22,25 @@ class StorageError(StartupError):
     pass
 
 
+def maintenance_lock(directory: Path, *, exclusive=False):
+    """Les serveurs partagent le verrou. La restauration exige d'en être seule propriétaire."""
+    lock = sqlite3.connect(directory / "maintenance.lock.db", isolation_level=None, timeout=1, check_same_thread=False)
+    try:
+        lock.execute("BEGIN EXCLUSIVE" if exclusive else "BEGIN")
+        lock.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+        return lock
+    except sqlite3.Error as exc:
+        lock.close()
+        raise StorageError("La base est utilisée. Fermez FitnessApp avant de restaurer une sauvegarde.") from exc
+
+
 @dataclass(frozen=True)
 class Database:
     path: Path
     engine: Engine
     schema: str
     _sessions: sessionmaker[Session]
+    _maintenance: sqlite3.Connection
 
     @contextmanager
     def transaction(self) -> Iterator[Session]:
@@ -44,6 +58,7 @@ class Database:
 
     def close(self) -> None:
         self.engine.dispose()
+        self._maintenance.close()
 
 
 def create_db_engine(path: Path) -> Engine:
@@ -92,15 +107,17 @@ def migrate(engine: Engine, migrations: Path = MIGRATIONS) -> str:
 def open_database(data_dir: Path, migrations: Path = MIGRATIONS) -> Database:
     """Ouvre la base du mode et applique les migrations ; un échec empêche le démarrage."""
     path = data_dir / DATABASE_FILE
+    lock = maintenance_lock(data_dir)
     engine = create_db_engine(path)
     try:
         schema = migrate(engine, migrations)
     except Exception as exc:
         engine.dispose()
+        lock.close()
         cause = exc.orig if isinstance(exc, DBAPIError) and exc.orig is not None else exc
         raise StorageError(
             f"Base de données {path} : mise à jour du schéma impossible ({type(cause).__name__} : {cause}). "
             "Le serveur ne démarre pas ; la base n'a pas été modifiée par cette tentative."
         ) from exc
     return Database(path=path, engine=engine, schema=schema,
-                    _sessions=sessionmaker(engine, expire_on_commit=False))
+                    _sessions=sessionmaker(engine, expire_on_commit=False), _maintenance=lock)

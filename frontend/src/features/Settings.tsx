@@ -190,6 +190,7 @@ function ApplicationSettings({ health }: { health: Health }) {
       <Row title="Version" trailing={<span className="num select-text">{health.version}</span>} />
       <Row title="Mode" trailing={health.mode === 'simulation' ? 'Simulation' : 'Réel'} />
       <Row title="Schéma" trailing={<span className="num select-text">{health.schema}</span>} />
+      <Row title="Sauvegarder ou restaurer" subtitle="Sur le PC, ouvrez Sauvegardes Fitness.cmd dans le dossier Fitness App. Choisissez le mode réel ou simulation." />
       <Row title="Dossier de données" subtitle={<span className="cursor-text break-all select-all">{health.data_dir}</span>} />
       {phones.map((address) => (
         <Row key={address} title="Adresse téléphone"
