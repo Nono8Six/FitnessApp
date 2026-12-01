@@ -1,0 +1,87 @@
+/* Le déroulé reste compact. Les champs et les déplacements ont chacun leur feuille. */
+.workout-sequence { min-width: 0; margin-top: 24px; }
+.sequence-title, .sequence-tools, .sequence-title button, .cycle-tools, .sequence-tail button, .sequence-undo, .sequence-undo button { display: flex; align-items: center; }
+.sequence-title { justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.sequence-title h2 { font-size: 22px; font-weight: 720; letter-spacing: -.035em; }
+.sequence-tools { gap: 4px; }
+.sequence-add, .sequence-order-button { min-height: 44px; padding: 0 10px; gap: 5px; border-radius: 12px; font-size: 14px; font-weight: 610; }
+.sequence-tools .sequence-add { background: var(--color-accent); color: var(--color-on-accent); }
+.sequence-order-button { color: var(--color-label-2); }
+.sequence-overview { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 18px; min-height: 74px; padding: 10px 16px; margin-bottom: 14px; border-radius: 16px; background: var(--color-surface); }
+.sequence-overview span, .sequence-overview small { display: block; }
+.sequence-overview .num { font-weight: 700; font-size: 25px; letter-spacing: -.035em; }
+.sequence-overview small, .sequence-open small, .block-palette small { color: var(--color-label-2); font-size: 13px; line-height: 1.4; }
+.sequence-track { display: grid; gap: 8px; }
+.sequence-node { display: grid; grid-template-columns: 24px minmax(0,1fr); gap: 8px; position: relative; }
+.sequence-node:not(:last-child)::before { position: absolute; content: ''; top: 44px; bottom: -30px; left: 11px; width: 1px; background: var(--color-sep); }
+.sequence-number { position: relative; align-self: start; margin-top: 21px; padding: 3px 0; text-align: center; font-size: 12px; font-weight: 650; color: var(--color-label-2); background: var(--color-bg); }
+.sequence-block { min-width: 0; background: var(--color-surface); border-radius: 16px; }
+.sequence-line { display: flex; align-items: center; min-width: 0; padding-right: 3px; }
+.sequence-open { display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; min-height: 68px; padding: 10px 2px 10px 12px; text-align: left; border-radius: 14px; }
+.sequence-open strong, .sequence-open small, .block-palette strong, .block-palette small { display: block; overflow-wrap: anywhere; }
+.sequence-open strong { font-size: 16px; font-weight: 650; line-height: 1.2; }
+.sequence-open { scroll-margin-block: 108px; }
+.sequence-open small { margin-top: 3px; }
+.sequence-duration { font-variant-numeric: tabular-nums; color: var(--color-time); font-size: 16px; font-weight: 630; }
+.phase-icon { display: grid; width: 33px; height: 33px; flex: none; place-items: center; background: var(--color-fill-3); color: var(--color-label-2); border-radius: 10px; }
+.phase-work { color: var(--color-accent); background: color-mix(in srgb,var(--color-accent) 10%, transparent); }
+.phase-cycle { color: var(--color-label); background: var(--color-surface-3); }
+.sequence-icon-button, .sequence-grip { display: grid; flex: none; width: 44px; min-height: 44px; place-items: center; border-radius: 12px; color: var(--color-label-2); }
+.sequence-cycle { overflow: hidden; box-shadow: inset 0 0 0 1px var(--color-sep); }
+.sequence-cycle > .sequence-line { background: var(--color-surface-2); }
+.sequence-cycle-body { padding-left: 12px; }
+.sequence-cycle-body li + li, .cycle-tools, .cycle-readout + .cycle-readout { border-top: 1px solid var(--color-sep); }
+.sequence-cycle-body .sequence-open { min-height: 60px; padding-left: 3px; gap: 8px; }
+.sequence-cycle-body .phase-icon { width: 23px; height: 26px; background: transparent; }
+.sequence-cycle-body .sequence-open strong { font-size: 15px; }
+.cycle-tools { flex-wrap: wrap; justify-content: space-between; padding-right: 4px; }
+.cycle-tools button { display: inline-flex; align-items: center; font-size: 13px; padding-inline: 5px; }
+.cycle-tools .sequence-add, .sequence-tail .sequence-add { color: var(--color-accent); }
+.sequence-tail { margin: 8px 0 0 32px; }
+.sequence-tail button { justify-content: center; width: 100%; background: var(--color-fill-4); }
+.block-palette { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.block-palette button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 4px; min-height: 84px; border-radius: 14px; padding: 12px; text-align: left; background: var(--color-surface); }
+.sheet-panel .block-palette button { background: var(--color-surface-2); }
+.block-palette button > span:nth-child(2) { grid-row: 2; grid-column: 1/-1; }
+.block-palette button > svg { grid-area: 1 / 2; color: var(--color-label-2); }
+.block-palette strong { font-size: 15px; line-height: 1.2; font-weight: 630; }
+.block-palette small { margin-top: 3px; }
+.block-parameter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 58px; padding: 4px 10px 4px 14px; }
+.block-parameter + .block-parameter { border-top: 1px solid var(--color-sep); }
+.block-parameter-value { display: flex; align-items: baseline; gap: 3px; padding-right: 4px; }
+.block-parameter-value input { width: 48px; height: 44px; border-radius: 8px; font-variant-numeric: tabular-nums; text-align: right; font-weight: 650; }
+.block-parameter-value span { color: var(--color-label-2); font-size: 13px; }
+.block-nudges { display: inline-flex; align-items: center; border-radius: 10px; background: var(--color-fill-3); }
+.block-nudges button, .sequence-presets button { min-width: 44px; min-height: 44px; }
+.block-nudges button { display: grid; place-items: center; }
+.sequence-presets { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 4px 10px 8px; }
+.sequence-presets button { padding: 0 8px; border-radius: 9px; color: var(--color-label-2); font-size: 13px; font-weight: 600; }
+.sequence-presets button[aria-pressed=true] { background: var(--color-fill-3); color: var(--color-label); }
+.sequence-grip { cursor: grab; touch-action: none; }
+.sequence-order-list { border-radius: 14px; background: var(--color-surface-2); }
+.sequence-order-row { display: flex; align-items: center; gap: 2px; min-height: 65px; padding-right: 4px; background: var(--color-surface-2); border-radius: 12px; }
+.sequence-order-row + .sequence-order-row { box-shadow: inset 0 1px 0 var(--color-sep); }
+.sequence-order-row[data-dragging] { position: relative; z-index: 1; background: var(--color-surface-3); outline: 1px solid var(--color-accent); }
+.sequence-order-row[data-dragging] .sequence-grip { cursor: grabbing; }
+.sequence-undo { min-height: 44px; justify-content: space-between; margin-top: 10px; gap: 8px; padding-left: 12px; background: var(--color-surface); border-radius: 12px; font-size: 14px; }
+.sequence-undo button { min-height: 44px; gap: 6px; padding-inline: 12px; color: var(--color-accent); }
+.sequence-range label, .cycle-readout { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px; font-size: 15px; }
+.sequence-range input { accent-color: var(--color-accent); }
+.sequence-range .num, .cycle-readout strong { margin-left: auto; }
+.workout-sequence button:disabled, .sheet-panel .block-palette button:disabled, .sequence-icon-button:disabled, .sequence-presets button:disabled, .block-nudges button:disabled { opacity: .4; }
+@media (hover: hover) {
+  .sequence-open:hover, .sequence-icon-button:hover:enabled, .sequence-order-button:hover:enabled, .sequence-presets button:hover, .block-palette button:hover:enabled { background: var(--color-surface-3); }
+}
+@media (max-width: 399px) {
+  .sequence-tools .sequence-add, .sequence-tools .sequence-order-button { font-size: 13px; padding-inline: 7px; }
+  .sequence-tools .sequence-order-button svg { display: none; }
+  .sequence-node { grid-template-columns: 18px minmax(0,1fr); gap: 4px; }
+  .sequence-node:not(:last-child)::before { left: 8px; }
+  .sequence-open { gap: 6px; padding-left: 8px; }
+  .sequence-duration { font-size: 14px; }
+  .sequence-cycle-body { padding-left: 8px; }
+}
+@media (min-width: 900px) {
+  .block-palette { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .sheet-panel .block-palette { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

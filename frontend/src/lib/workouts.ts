@@ -140,11 +140,12 @@ export function useLibrary(profile: string) {
 }
 
 /** Les calculs affichés sont ceux du serveur, jamais un second calcul en JavaScript. */
-export function usePreview(profile: string, input: WorkoutInput) {
+export function usePreview(profile: string, input: WorkoutInput, enabled = true) {
   const payload = JSON.stringify(input)
   const [result, setResult] = useState<{ payload: string; state: LoadState<Preview> }>()
   const [revision, setRevision] = useState(0)
   useEffect(() => {
+    if (!enabled) return
     let active = true
     const timer = window.setTimeout(() => {
       api(`${workoutUrl(profile)}/preview`, { method: 'POST', body: JSON.parse(payload), validate: isPreview })
@@ -156,7 +157,7 @@ export function usePreview(profile: string, input: WorkoutInput) {
         })
     }, 250)
     return () => { active = false; clearTimeout(timer) }
-  }, [payload, profile, revision])
-  return { state: result?.payload === payload ? result.state : { status: 'loading' } as LoadState<Preview>,
+  }, [payload, profile, revision, enabled])
+  return { state: enabled && result?.payload === payload ? result.state : { status: 'loading' } as LoadState<Preview>,
     retry: () => { setResult(undefined); setRevision(v => v + 1) } }
 }

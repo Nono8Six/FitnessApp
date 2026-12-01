@@ -1,0 +1,195 @@
+import { Activity, ArrowDownUp, Copy, Ellipsis, Flag, Footprints, ListPlus, Plus, Repeat2, Sunrise, Trash2, Undo2, Ungroup, Waves } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { arrayMove } from '@dnd-kit/sortable'
+import { Menu } from '../../components/Menu'
+import { Button, cx, Sheet } from '../../components/ui'
+import { ProgrammeMini } from '../../components/charts'
+import { clock, dec1 } from '../../lib/format'
+import type { ValidationIssue } from '../../lib/api'
+import { isHard, KIND_LABEL, type Preview, type Step } from '../../lib/workouts'
+import { BlockFields } from './BlockFields'
+import { SequenceOrder } from './SequenceOrder'
+import { cycleEntry, initialStep, isCycle, readEntry, seconds, segments, stepEntry, toFields, toItem, type CycleEntry, type Entry, type StepEntry } from './sequence'
+
+type Phase = Step['kind'] | 'repeat'
+const icons = { warmup: Sunrise, run: Activity, steady: Waves, recover: Footprints, cooldown: Flag, repeat: Repeat2 }
+const phases: Phase[] = ['warmup', 'repeat', 'run', 'recover', 'steady', 'cooldown']
+const titles = { ...KIND_LABEL, repeat: 'Répétition' }
+const label = (entry: Entry) => isCycle(entry) ? 'Répétition' : KIND_LABEL[entry.step.kind]
+const time = (sec: number) => Number.isFinite(sec) && sec >= 0 ? clock(sec) : '—'
+const target = (n: number) => Number.isFinite(n) ? dec1(n) : '—'
+const isStep = (e: Entry): e is StepEntry => !isCycle(e)
+const count = (n: number) => Number.isInteger(n) && n > 0 ? n : '—'
+const tours = (cycle?: CycleEntry) => cycle && Number.isInteger(cycle.repeat) && cycle.repeat > 0 ? cycle.repeat : 1
+const reservedSegments = (entry: Entry) => isCycle(entry) ? tours(entry) * entry.steps.length : 1
+
+type Panel = { type: 'add'; parent: number | null; index: number } | { type: 'edit' | 'group'; parent: number | null; key: number } | { type: 'order'; parent: number | null }
+
+function PhaseIcon({ phase }: { phase: Phase }) {
+  const Icon = icons[phase]
+  return <span className={cx('phase-icon', phase === 'repeat' && 'phase-cycle', phase !== 'repeat' && isHard(phase) && 'phase-work')}><Icon size={19} aria-hidden /></span>
+}
+
+function Palette({ cycle, available, onPick }: { cycle: boolean; available: number; onPick: (phase: Phase) => void }) {
+  return <div className="block-palette">{phases.filter(phase => !cycle || phase !== 'repeat').map(phase => {
+    const repeat = phase === 'repeat'
+    return <button type="button" key={phase} disabled={available < (repeat ? 6 : 1)} onClick={() => onPick(phase)}>
+      <PhaseIcon phase={phase} /><span><strong>{titles[phase]}</strong><small>{repeat ? '3 × effort et récupération' : time(initialStep(phase).sec)}</small></span><Plus size={16} aria-hidden />
+    </button>
+  })}</div>
+}
+
+function SequenceLine({ entry, position, issue, onEdit, menu }: {
+  entry: Entry; position: string; issue: boolean; onEdit: () => void; menu: React.ReactNode
+}) {
+  const cycle = isCycle(entry)
+  return <div className="sequence-line">
+    <button id={'edit-block-' + entry.key} type="button" className="sequence-open" onClick={onEdit} aria-label={`Modifier ${position} · ${label(entry)}`} aria-describedby={`summary-block-${entry.key} duration-block-${entry.key}`}>
+      <PhaseIcon phase={cycle ? 'repeat' : entry.step.kind} />
+      <span className="min-w-0 flex-1">
+        <strong>{cycle ? `Répéter ${count(entry.repeat)} fois` : label(entry)}</strong>
+        <small id={'summary-block-' + entry.key}>{cycle ? <><span className="sr-only">{count(entry.repeat)} tours · </span>{entry.steps.length} étape{entry.steps.length > 1 ? 's' : ''} par tour</> : `${target(entry.step.speed)} km/h · ${target(entry.step.incline)} %`}{issue && <span className="text-red"> · À corriger</span>}</small>
+      </span>
+      <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
+    </button>
+    {menu}
+  </div>
+}
+
+export function WorkoutSequence({ entries, onChange, preview, issues = [], pending }: {
+  entries: Entry[]; onChange: (entries: Entry[]) => void; preview?: Preview; issues?: ValidationIssue[]; pending: boolean
+}) {
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [groupEnd, setGroupEnd] = useState(0)
+  const [removed, setRemoved] = useState<{ parent: number | null; index: number; entry: Entry } | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const focusKey = useRef<number | null>(null)
+  const owner = (key?: number | null) => entries.find((e): e is CycleEntry => e.key === key && isCycle(e))
+  const parent = owner(panel?.parent)
+  const list = parent?.steps ?? entries
+  const editing = panel && 'key' in panel ? list.find(e => e.key === panel.key) : undefined
+  const selectedIndex = editing ? list.indexOf(editing) : -1
+  const expanded = entries.reduce((sum, e) => sum + segments(e), 0)
+  const reserved = entries.reduce((sum, e) => sum + reservedSegments(e), 0)
+  const remaining = Math.max(0, 120 - reserved)
+  const maxRepeat = editing && isCycle(editing) ? Math.max(1, Math.floor((120 - reserved + reservedSegments(editing)) / editing.steps.length)) : 1
+  const setList = (next: Entry[], container?: CycleEntry) => {
+    if (!container) onChange(next)
+    else if (next.every(isStep)) onChange(entries.map(e => e.key === container.key ? { ...container, steps: next } : e))
+    else throw new Error('Une répétition peut uniquement contenir des étapes simples.')
+    setRemoved(null)
+  }
+  const close = () => {
+    setPanel(null)
+    const key = focusKey.current
+    focusKey.current = null
+    if (key !== null) requestAnimationFrame(() => document.getElementById('edit-block-' + key)?.focus())
+  }
+  const insert = (phase: Phase, index: number, container?: CycleEntry) => {
+    const item = phase === 'repeat' ? cycleEntry([stepEntry(initialStep('run')), stepEntry(initialStep('recover'))]) : stepEntry(initialStep(phase))
+    const siblings = container?.steps ?? entries
+    setList(siblings.toSpliced(index, 0, item), container)
+    focusKey.current = item.key
+    setPanel({ type: 'edit', key: item.key, parent: container?.key ?? null })
+  }
+  const path = (index: number, container?: CycleEntry) => container ? ['items', entries.indexOf(container), 'steps', index] : ['items', index]
+  const hasIssue = (at: (string | number)[]) => issues.some(issue => at.every((key, index) => issue.path[index] === key))
+  const renderLine = (e: Entry, i: number, container?: CycleEntry) => {
+    const siblings = container?.steps ?? entries
+    const parentKey = container?.key ?? null
+    const position = container ? `l’étape ${i + 1} du cycle` : `le bloc ${i + 1}`
+    const edit = () => { focusKey.current = e.key; setPanel({ type: 'edit', key: e.key, parent: parentKey }) }
+    const addAfter = () => setPanel({ type: 'add', parent: parentKey, index: i + 1 })
+    return <SequenceLine entry={e} position={position} issue={hasIssue(path(i, container))} onEdit={edit}
+      menu={<Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={19} />} items={[
+        { label: 'Insérer avant', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => setPanel({ type: 'add', parent: parentKey, index: i }) },
+        { label: 'Insérer après', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: addAfter },
+        { label: 'Dupliquer', icon: <Copy size={17} />, disabled: remaining < reservedSegments(e) * tours(container), onSelect: () => {
+          const copy = readEntry(toItem(e), toFields(e))
+          setList(siblings.toSpliced(i + 1, 0, copy), container)
+          setAnnouncement(`${label(e)} dupliqué en position ${i + 2}.`)
+        } },
+        ...(!container && isStep(e) ? [{ label: 'Répéter des blocs…', icon: <Repeat2 size={17} />, disabled: remaining < 1, onSelect: () => {
+          setGroupEnd(i); setPanel({ type: 'group', key: e.key, parent: null })
+        } }] : []),
+        ...(isCycle(e) ? [{ label: 'Dissocier les étapes', icon: <Ungroup size={17} />, onSelect: () => {
+          setList(entries.toSpliced(i, 1, ...e.steps))
+          setAnnouncement('Répétition retirée. Les étapes sont conservées dans leur ordre.')
+        } }] : []),
+        'separator',
+        { label: 'Retirer', icon: <Trash2 size={17} />, destructive: true, disabled: !!container && siblings.length === 1, onSelect: () => {
+          setList(siblings.toSpliced(i, 1), container)
+          setRemoved({ parent: parentKey, index: i, entry: e })
+          setAnnouncement(`Bloc retiré · ${label(e)}.`)
+        } },
+      ]} />} />
+  }
+  const groupOptions: StepEntry[] = []
+  if (panel?.type === 'group') {
+    for (const e of entries.slice(selectedIndex)) {
+      if (isCycle(e) || groupOptions.length >= remaining) break
+      groupOptions.push(e)
+    }
+  }
+  const addButton = (container?: CycleEntry) => <button type="button" className="sequence-add" disabled={remaining < tours(container)}
+    onClick={() => setPanel({ type: 'add', index: container?.steps.length ?? entries.length, parent: container?.key ?? null })}>
+    <Plus size={17} />{container ? 'Ajouter au cycle' : 'Ajouter un bloc'}
+  </button>
+  const orderButton = (container?: CycleEntry) => <button type="button" className="sequence-order-button" disabled={(container?.steps.length ?? entries.length) < 2}
+    onClick={() => setPanel({ type: 'order', parent: container?.key ?? null })}><ArrowDownUp size={16} />{container ? 'Ordre du cycle' : 'Réorganiser'}</button>
+  return <section aria-labelledby="sequence-title" className="workout-sequence">
+    <div className="sequence-title"><h2 id="sequence-title">Déroulé</h2>{!!entries.length && <div className="sequence-tools">{entries.length > 1 && orderButton()}{addButton()}</div>}</div>
+    {!!entries.length && <div className="sequence-overview">
+      <div><span className="num text-time">{preview ? time(preview.summary.sec) : '—'}</span><small>{pending ? 'Calcul…' : `${count(expanded)} segment${expanded > 1 ? 's' : ''}`}</small></div>
+      {preview && <ProgrammeMini blocks={preview.blocks} height={38} className="min-w-0" />}
+    </div>}
+    {!entries.length ? <><p className="mb-3 text-subhead text-label-2">Choisissez le premier bloc.</p><Palette cycle={false} available={120} onPick={phase => insert(phase, 0)} /></>
+      : <>
+        <ol className="sequence-track">{entries.map((e, i) => <li key={e.key} className="sequence-node">
+          <span className="sequence-number num" aria-hidden>{String(i + 1).padStart(2, '0')}</span>
+          <div className={cx('sequence-block', isCycle(e) && 'sequence-cycle')}>
+            {renderLine(e, i)}
+            {isCycle(e) && <div className="sequence-cycle-body">
+              <ol>{e.steps.map((s, j) => <li key={s.key}>{renderLine(s, j, e)}</li>)}</ol>
+              <div className="cycle-tools">{addButton(e)}{orderButton(e)}</div>
+            </div>}
+          </div>
+        </li>)}</ol>
+        {entries.length > 3 && <div className="sequence-tail">{addButton()}</div>}
+      </>}
+    {remaining === 0 && <p className="mt-2 text-footnote text-label-2">120 segments maximum, répétitions comprises.</p>}
+    {removed && <div className="sequence-undo"><span>Bloc retiré · {label(removed.entry)}</span><button type="button" onClick={() => {
+      const container = owner(removed.parent)
+      const siblings = container?.steps ?? entries
+      setList(siblings.toSpliced(removed.index, 0, removed.entry), container)
+      setAnnouncement('Bloc rétabli.')
+    }}><Undo2 size={15} />Annuler</button></div>}
+    <span role="status" className="sr-only">{announcement}</span>
+    {panel && <Sheet key={panel.type} open onClose={close}
+      title={panel.type === 'add' ? parent ? 'Ajouter au cycle' : 'Ajouter un bloc'
+        : panel.type === 'order' ? parent ? 'Ordre du cycle' : 'Ordre de la séance'
+        : panel.type === 'group' ? 'Répéter des blocs' : editing ? label(editing) : 'Bloc'}
+      footer={panel.type === 'add' ? undefined : panel.type === 'group' ? <Button className="w-full" disabled={!groupOptions.length} onClick={() => {
+        const length = groupEnd - selectedIndex + 1
+        const cycle = cycleEntry(groupOptions.slice(0, length), 2)
+        setList(entries.toSpliced(selectedIndex, length, cycle))
+        focusKey.current = cycle.key
+        setPanel({ type: 'edit', parent: null, key: cycle.key })
+      }}>Créer la répétition</Button> : <Button className="w-full" onClick={close}>Terminé</Button>}>
+      {panel.type === 'add' && <><p className="mb-3 text-subhead text-label-2">{panel.index === 0 ? 'En première position' : `Après ${label(list[panel.index - 1]).toLowerCase()} · position ${panel.index + 1}`}</p>
+        <Palette cycle={!!parent} available={Math.floor(remaining / tours(parent))} onPick={phase => insert(phase, panel.index, parent)} /></>}
+      {panel.type === 'order' && <SequenceOrder entries={list} onMove={(from, to) => {
+        setList(arrayMove(list, from, to), parent)
+        setAnnouncement(`${label(list[from])} en position ${to + 1}.`)
+      }} />}
+      {panel.type === 'edit' && editing && <><p className="mb-3 text-footnote text-label-2">{parent ? `Étape ${selectedIndex + 1} du cycle` : `Bloc ${selectedIndex + 1} de la séance`}</p>
+        <BlockFields entry={editing} maxRepeat={maxRepeat}
+          onChange={next => setList(list.toSpliced(selectedIndex, 1, next), parent)}
+          errorAt={field => issues.find(issue => JSON.stringify(issue.path) === JSON.stringify([...path(selectedIndex, parent), field]))?.message} /></>}
+      {panel.type === 'group' && <><p className="mb-3 text-subhead text-label-2">À partir du bloc {selectedIndex + 1}, choisissez le dernier bloc à répéter.</p>
+        <fieldset className="sequence-range"><legend className="sr-only">Dernier bloc de la répétition</legend>{groupOptions.map((e, j) =>
+          <label key={e.key}><input type="radio" name="cycle-end" checked={groupEnd === selectedIndex + j} onChange={() => setGroupEnd(selectedIndex + j)} />
+            <span>Bloc {selectedIndex + j + 1} · {label(e)}</span><span className="num">{time(seconds(e))}</span></label>)}</fieldset></>}
+    </Sheet>}
+  </section>
+}
