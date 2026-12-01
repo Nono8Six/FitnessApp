@@ -1,5 +1,5 @@
-import { Activity, Copy, Ellipsis, Flag, Footprints, ListPlus, Plus, Repeat2, Sunrise, Trash2, Undo2, Ungroup, Waves } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Activity, ChevronRight, Copy, Ellipsis, Flag, Footprints, ListPlus, Plus, Repeat2, Sunrise, Trash2, Undo2, Ungroup, Waves } from 'lucide-react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { Menu } from '../../components/Menu'
 import { Button, cx, Sheet } from '../../components/ui'
 import { ProgrammeMini } from '../../components/charts'
@@ -19,6 +19,12 @@ const time = (sec: number) => Number.isFinite(sec) && sec >= 0 ? clock(sec) : '�
 const target = (n: number) => Number.isInteger(n) ? String(n) : Number.isFinite(n) ? dec1(n) : '—'
 const isStep = (e: Entry): e is StepEntry => !isCycle(e)
 const count = (n: number) => Number.isInteger(n) && n > 0 ? n : '—'
+const tourLabel = (n: number) => `${count(n)} tour${n === 1 ? '' : 's'}`
+const mobileEditor = window.matchMedia('(width < 900px)')
+function subscribeLayout(notify: () => void) {
+  mobileEditor.addEventListener('change', notify)
+  return () => mobileEditor.removeEventListener('change', notify)
+}
 
 type Panel = { type: 'add'; parent: number | null; index: number } | { type: 'edit' | 'group'; parent: number | null; key: number }
 
@@ -43,26 +49,21 @@ function insertionContext(list: Entry[], index: number) {
   return `Après « ${previous} » · position ${index + 1}`
 }
 
-function SequenceLine({ entry, position, issue, onEdit, menu, handle, children }: {
-  entry: Entry; position: string; issue: boolean; onEdit: () => void; menu: React.ReactNode; handle: React.ReactNode; children?: React.ReactNode
+function EditBlockButton({ entry, position, issue, onEdit }: {
+  entry: Entry; position: string; issue: boolean; onEdit: () => void
 }) {
   const cycle = isCycle(entry)
-  return <div className="sequence-line">
-    {handle}
-    <button id={'edit-block-' + entry.key} type="button" className="sequence-open" onClick={onEdit} aria-label={`Modifier ${position} · ${label(entry)}`} aria-describedby={`summary-block-${entry.key} duration-block-${entry.key}`}>
-      <strong className="sequence-name">{label(entry)}</strong>
-      <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
-      <span className="sequence-details" id={'summary-block-' + entry.key}>
-        {cycle ? <>
-          <span className="sequence-tours"><Repeat2 size={13} aria-hidden />{count(entry.repeat)} tour{entry.repeat === 1 ? '' : 's'}</span>
-          {' '}<span>de {entry.steps.length} étape{entry.steps.length === 1 ? '' : 's'}</span>
-        </> : <><span>{target(entry.step.speed)} km/h</span><span>pente {target(entry.step.incline)} %</span></>}
-        {issue && <span className="text-red">À corriger</span>}
-      </span>
-    </button>
-    {menu}
-    {children}
-  </div>
+  return <button id={'edit-block-' + entry.key} type="button" className="sequence-open" onClick={onEdit} aria-label={`Modifier ${position} · ${label(entry)}`} aria-describedby={`summary-block-${entry.key} duration-block-${entry.key}`}>
+    <strong className="sequence-name">{label(entry)}</strong>
+    <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
+    <span className="sequence-details" id={'summary-block-' + entry.key}>
+      {cycle ? <>
+        <span className="sequence-tours"><Repeat2 size={13} aria-hidden />{tourLabel(entry.repeat)}</span>
+        {' '}<span>de {entry.steps.length} étape{entry.steps.length === 1 ? '' : 's'}</span>
+      </> : <><span>{target(entry.step.speed)} km/h</span><span>pente {target(entry.step.incline)} %</span></>}
+      {issue && <span className="text-red">À corriger</span>}
+    </span>
+  </button>
 }
 
 export function WorkoutSequence({ entries, onChange, preview, issues = [], pending }: {
@@ -75,6 +76,9 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
   const [moveError, setMoveError] = useState('')
   const [choosing, setChoosing] = useState<Entry>()
   const [announcement, setAnnouncement] = useState('')
+  const compact = useSyncExternalStore(subscribeLayout, () => mobileEditor.matches)
+  const [openCycles, setOpenCycles] = useState<Record<number, boolean>>({})
+  const setCycleOpen = (key: number, open: boolean) => setOpenCycles(current => ({ ...current, [key]: open }))
   const focusKey = useRef<number | null>(null)
   const owner = (key?: number | null) => entries.find((e): e is CycleEntry => e.key === key && isCycle(e))
   const parent = owner(panel?.parent)
@@ -100,6 +104,7 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const emptied = entries.some(e => isCycle(e) && !result.entries.some(next => next.key === e.key))
     const message = emptied ? 'Bloc déplacé · répétition vide retirée' : 'Bloc déplacé'
     setList(result.entries)
+    if (to.parent !== null) setCycleOpen(to.parent, true)
     setMoved({ previous: entries, message })
     setAnnouncement(message)
   }
@@ -113,6 +118,7 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const item = phase === 'repeat' ? cycleEntry([stepEntry(initialStep('run')), stepEntry(initialStep('recover'))]) : stepEntry(initialStep(phase))
     const siblings = container?.steps ?? entries
     setList(siblings.toSpliced(index, 0, item), container)
+    if (isCycle(item)) setCycleOpen(item.key, true)
     focusKey.current = item.key
     setPanel({ type: 'edit', key: item.key, parent: container?.key ?? null })
   }
@@ -124,15 +130,26 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const parentKey = container?.key ?? null
     const position = container ? `l’étape ${i + 1} du cycle` : `le bloc ${i + 1}`
     const edit = () => { focusKey.current = e.key; setPanel({ type: 'edit', key: e.key, parent: parentKey }) }
-    return <SequenceLine entry={e} position={position} issue={hasIssue(path(i, container))} onEdit={edit}
-      handle={<MoveHandle entry={e} position={position} disabled={!container && entries.length === 1}
-        onChoose={() => setChoosing(e)} />}
-      menu={<Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={17} />} items={[
+    const issue = hasIssue(path(i, container))
+    const mobileCycle = compact && isCycle(e)
+    const open = !!openCycles[e.key]
+    return <div className="sequence-line">
+      <MoveHandle entry={e} position={position} disabled={!container && entries.length === 1} onChoose={() => setChoosing(e)} />
+      {mobileCycle ? <button id={'edit-block-' + e.key} type="button" className="sequence-open cycle-toggle"
+        aria-expanded={open} aria-controls={'cycle-steps-' + e.key} onClick={() => setCycleOpen(e.key, !open)}>
+        <ChevronRight size={17} aria-hidden />
+        <strong className="sequence-name"><span className="sr-only">Répétition du bloc {i + 1} · </span>{tourLabel(e.repeat)}</strong>
+        <span className="sequence-duration"><span className="sr-only">Durée totale </span>{time(seconds(e))}</span>
+        {issue && <span className="cycle-issue text-red">À corriger</span>}
+      </button> : <EditBlockButton entry={e} position={position} issue={issue} onEdit={edit} />}
+      <Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={17} />} items={[
+        ...(mobileCycle ? [{ label: 'Modifier le nombre de tours', icon: <Repeat2 size={17} />, onSelect: edit }] : []),
         { label: 'Insérer avant', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => openAdd(i, container) },
         { label: 'Insérer après', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => openAdd(i + 1, container) },
         { label: 'Dupliquer', icon: <Copy size={17} />, disabled: remaining < reservedSegments(e) * tours(container), onSelect: () => {
           const copy = readEntry(toItem(e), toFields(e))
           setList(siblings.toSpliced(i + 1, 0, copy), container)
+          if (isCycle(copy)) setCycleOpen(copy.key, true)
           setAnnouncement(`${label(e)} dupliqué en position ${i + 2}.`)
         } },
         ...(!container && isStep(e) ? [{ label: 'Répéter des blocs…', icon: <Repeat2 size={17} />, disabled: remaining < 1, onSelect: () => {
@@ -148,11 +165,11 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
           setRemoved({ parent: parentKey, index: i, entry: e })
           setAnnouncement(`Bloc retiré · ${label(e)}.`)
         } },
-      ]} />}>
+      ]} />
       {container && <><DropBand id={e.key + '-before'} half="top" level="step" place={{ parent: parentKey, index: i }} />
         <DropBand id={e.key + '-after'} half="bottom" level="step" place={{ parent: parentKey, index: i + 1 }} /></>}
       {isCycle(e) && <DropBand id={e.key + '-inside-first'} half="bottom" level="step" place={{ parent: e.key, index: 0 }} />}
-    </SequenceLine>
+    </div>
   }
   const groupOptions: StepEntry[] = []
   if (panel?.type === 'group') {
@@ -186,11 +203,13 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
           <DropBand id={e.key + '-root-after'} half="bottom" level="root" place={{ parent: null, index: i + 1 }} />
           <div className={cx('sequence-block', isCycle(e) && 'sequence-cycle')}>
             {renderLine(e, i)}
-            {isCycle(e) && <div className="sequence-cycle-body">
-              <ol className="sequence-track" data-full={remaining < tours(e) || undefined}>{e.steps.map((s, j) => <li key={s.key} className="sequence-node">{insertBetween(j, e)}{renderLine(s, j, e)}</li>)}</ol>
-              <div className="cycle-tools">{remaining >= tours(e) && addButton(e)}
-                <DropBand id={e.key + '-inside-last'} half="top" level="step" place={{ parent: e.key, index: e.steps.length }} />
-              </div>
+            {isCycle(e) && <div className="sequence-cycle-body" id={'cycle-steps-' + e.key} hidden={compact && !openCycles[e.key]}>
+              {(!compact || openCycles[e.key]) && <>
+                <ol className="sequence-track" data-full={remaining < tours(e) || undefined}>{e.steps.map((s, j) => <li key={s.key} className="sequence-node">{insertBetween(j, e)}{renderLine(s, j, e)}</li>)}</ol>
+                <div className="cycle-tools">{remaining >= tours(e) && addButton(e)}
+                  <DropBand id={e.key + '-inside-last'} half="top" level="step" place={{ parent: e.key, index: e.steps.length }} />
+                </div>
+              </>}
             </div>}
           </div>
         </li>)}</ol></SequenceDrag>
@@ -219,6 +238,7 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
         const length = groupEnd - selectedIndex + 1
         const cycle = cycleEntry(groupOptions.slice(0, length), 2)
         setList(entries.toSpliced(selectedIndex, length, cycle))
+        setCycleOpen(cycle.key, true)
         focusKey.current = cycle.key
         setPanel({ type: 'edit', parent: null, key: cycle.key })
       }}>Créer la répétition</Button> : <Button className="w-full" onClick={close}>Terminé</Button>}>
