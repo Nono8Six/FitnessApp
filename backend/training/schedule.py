@@ -58,13 +58,23 @@ class Request(workouts.Input):
     report_id: ID | None = None
 
 
+class OutdoorStep(workouts.Input):
+    cue: ShortText = Field(description="Action et sensation pendant le passage, en français.")
+    seconds: int = Field(ge=1, le=7200)
+    repeat: int = Field(default=1, ge=1, le=120)
+    recovery_seconds: int = Field(default=0, ge=0, le=7200, description="Entre deux passages, jamais après le dernier.")
+    recovery_cue: ShortText | None = None
+
+
 class SessionTemplate(workouts.Input):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     minutes: int = Field(ge=12, le=120)
-    purpose: ShortText
+    purpose: ShortText = Field(description="Pourquoi cette séance à ce stade de l'objectif.")
+    success_cue: ShortText | None = Field(default=None, description="Signe concret de réussite et adaptation si trop difficile.")
     effort: int = Field(ge=1, le=8)
     venue: Literal["treadmill", "outdoor"]
-    blocks: list[workouts.Step] = Field(max_length=12)
+    blocks: list[workouts.Step | workouts.Repeat] = Field(max_length=12)
+    outdoor_steps: list[OutdoorStep] = Field(default_factory=list, max_length=12)
 
 
 class SessionSpec(SessionTemplate):
@@ -74,6 +84,7 @@ class SessionSpec(SessionTemplate):
 class Phase(workouts.Input):
     until: Day
     focus: ShortText
+    checkpoint: ShortText | None = Field(default=None, description="Signe observable pour avancer ou revoir l'étape.")
 
 
 class ProgrammeDetails(workouts.Input):
@@ -329,6 +340,31 @@ def coach_context(session, profile, simulation=False):
              "sessions": _sessions(session, profile, row, today, simulation, reports=reports)} for row in weeks]
 
 
+def planning_discussion(session, profile, goal, simulation, on):
+    """Dernière demande acceptée et dernière proposition en attente pour cet objectif et ce mode."""
+    if goal is None:
+        return []
+    messages = []
+    for column, status in ((TrainingWeek.plan, "accepted"), (TrainingWeek.proposal, "pending")):
+        context = column["coach_input"]
+        details = column["data"] if status == "pending" else column
+        fields = [context, details["explanation"]]
+        if status == "pending":
+            fields.append(details["sessions"])
+        row = session.execute(select(*fields)
+            .where(TrainingWeek.profile_id == profile, context["goal_revision"].as_integer() == goal.revision,
+                   context["mode"].as_string() == ("simulation" if simulation else "reel"))
+            .order_by(context["submitted_at"].as_string().desc(), TrainingWeek.week.desc()).limit(1)).first()
+        if row:
+            message = {**row[0], "status": status, "coach_explanation": row[1]}
+            if status == "pending":
+                upcoming = sorted((item for item in row[2] if item["day"] >= on.isoformat()), key=lambda item: item["day"])
+                message["next_sessions"] = upcoming[:3]
+                message["more_sessions"] = len(upcoming) > 3
+            messages.append(message)
+    return messages
+
+
 def _inputs(session, profile, request, simulation, active):
     now = local_day()
     week = week_date(request.week, now)
@@ -350,7 +386,8 @@ def _inputs(session, profile, request, simulation, active):
     limits = workout_proposals.request_limits(session, profile)
     if limits["restrictions_to_confirm"]:
         raise ProfileConflict("Confirmez la restriction déclarée dans Coach › Mémoire avant de préparer la semaine.")
-    limits["max_duration_sec"] = request.availability.minutes * 60
+    slot_seconds = request.availability.minutes * 60
+    limits["max_duration_sec"] = min(slot_seconds, limits.get("max_duration_sec") or slot_seconds)
     weeks = {item.week: item for item in session.scalars(select(TrainingWeek).where(
         TrainingWeek.profile_id == profile, TrainingWeek.week.between(week.isoformat(), until.isoformat())
     ).order_by(TrainingWeek.week))}
@@ -410,7 +447,7 @@ def build_context(session, profile, request, simulation=False, active=None):
         "semaine": request.week, "dates_autorisees": prepared.allowed, "limites": prepared.limits,
         "fin_de_la_periode": prepared.until.isoformat(),
         "disponibilites": request.availability.model_dump(),
-        "minutes_programme_tapis_max": (request.availability.minutes * 60 - COOLDOWN_SECONDS) // 60,
+        "minutes_programme_tapis_max": (prepared.limits["max_duration_sec"] - COOLDOWN_SECONDS) // 60,
         "message_de_la_semaine": request.note,
         "bilans_recents": recent_details, "bilan_choisi": prepared.source, "mode": "simulation" if simulation else "reel",
         "semaine_precedente": prepared.previous, "semaine_a_adapter": prepared.entries,
@@ -440,14 +477,14 @@ def expand_programme(programme, prepared, request):
             index = cycle[week_index % len(cycle)].get(day.weekday())
             if index is not None and day.isoformat() in allowed:
                 dated.append(SessionSpec(day=day.isoformat(), **programme.templates[index].model_dump()))
-        phases.append(Phase(until=phase.until, focus=phase.focus))
+        phases.append(Phase(until=phase.until, focus=phase.focus, checkpoint=phase.checkpoint))
         start = end + timedelta(days=1)
     if programme.phases[-1].until != prepared.until.isoformat():
         raise InvalidProposal("La dernière étape doit se terminer à fin_de_la_periode.")
     return DatedProgramme(focus=programme.focus, explanation=programme.explanation, phases=phases, sessions=dated)
 
 
-def _validate(proposal, request, prepared):
+def _validate(proposal, request, prepared, *, new=False):
     days = [item.day for item in proposal.sessions]
     if len(set(days)) != len(days) or not set(days) <= set(prepared.allowed):
         raise InvalidProposal("Chaque séance doit occuper un jour disponible, une seule fois.")
@@ -457,18 +494,36 @@ def _validate(proposal, request, prepared):
         raise InvalidProposal("Les étapes doivent avancer dans l’ordre jusqu’à l’échéance de l’objectif.")
     if end and (not dates or dates[-1] != end):
         raise InvalidProposal("La dernière étape doit se terminer à la date de l’objectif.")
+    if new and any(not phase.checkpoint for phase in proposal.phases):
+        raise InvalidProposal("Donnez un critère observable de progression dans chaque checkpoint.")
     compiled = []
     for item in proposal.sessions:
-        if item.minutes > request.availability.minutes:
+        if new and not item.success_cue:
+            raise InvalidProposal(f"Précisez le repère d'effort et d'adaptation dans success_cue pour « {item.name} ».")
+        if item.minutes * 60 > prepared.limits["max_duration_sec"]:
             raise InvalidProposal("Une séance dépasse le temps disponible.")
         if request.availability.venue != "both" and item.venue != request.availability.venue:
             raise InvalidProposal("Une séance utilise un lieu différent de celui choisi.")
         if item.venue == "outdoor":
             if item.blocks:
                 raise InvalidProposal("Une séance dehors se décrit sans consignes du tapis.")
+            if new and not item.outdoor_steps:
+                raise InvalidProposal(f"Détaillez le déroulé de « {item.name} » dans outdoor_steps.")
+            if item.outdoor_steps:
+                seconds = 0
+                for step in item.outdoor_steps:
+                    if ((step.repeat > 1) != bool(step.recovery_seconds)
+                            or bool(step.recovery_seconds) != bool(step.recovery_cue)):
+                        raise InvalidProposal("Une série répétée exige la durée et la consigne de récupération entre passages.")
+                    seconds += step.seconds * step.repeat + step.recovery_seconds * (step.repeat - 1)
+                if seconds != item.minutes * 60:
+                    raise InvalidProposal(f"« {item.name} » totalise {seconds} s dehors pour {item.minutes * 60} s annoncées. "
+                                          "Comptez une récupération entre deux passages.")
             compiled.append(None)
             continue
-        if item.minutes * 60 + COOLDOWN_SECONDS > request.availability.minutes * 60:
+        if item.outdoor_steps:
+            raise InvalidProposal("Sur tapis, utilisez les blocs programmables et laissez outdoor_steps vide.")
+        if item.minutes * 60 + COOLDOWN_SECONDS > prepared.limits["max_duration_sec"]:
             raise InvalidProposal("Réservez la minute de retour au calme automatique dans le temps disponible sur tapis.")
         if not item.blocks:
             raise InvalidProposal("Il manque les blocs de la séance sur tapis.")
@@ -495,12 +550,15 @@ def stage(session, profile, request, proposal, original, simulation=False, activ
         raise ProfileConflict("Le planning ou les bilans ont changé. Demandez une nouvelle proposition.")
     if isinstance(proposal, Programme):
         proposal = expand_programme(proposal, prepared, request)
-    _validate(proposal, request, prepared)
+    _validate(proposal, request, prepared, new=True)
     row = prepared.row
     if row is None:
         row = TrainingWeek(profile_id=profile, week=request.week, revision=0)
         session.add(row)
     row.proposal = {"id": uuid4().hex, "fingerprint": prepared.fingerprint, "request": request.model_dump(),
+                    "coach_input": {"week": request.week, "until": prepared.until.isoformat(), "submitted_at": utc_now(),
+                                    "mode": "simulation" if simulation else "reel", "goal_revision": prepared.goal.revision,
+                                    "baseline": request.availability.baseline, "note": request.note, "report_id": request.report_id},
                     "allowed": prepared.allowed, "data": proposal.model_dump(),
                     "until": prepared.until.isoformat(),
                     "replaces": [item for item in prepared.entries if item["status"] == "planned" and item["day"] <= prepared.until.isoformat()]}
@@ -533,8 +591,12 @@ def accept(session, profile, week, payload, simulation=False, active=None):
     existing = {entry["day"]: entry for entry in prepared.entries if entry["status"] == "planned"}
     for item, programme in zip(chosen, programmes):
         fields = item.model_dump(exclude={"blocks"})
+        if not fields["outdoor_steps"]:
+            del fields["outdoor_steps"]
+        if fields["success_cue"] is None:
+            del fields["success_cue"]
         old = existing.get(item.day)
-        if old and all(old[key] == value for key, value in fields.items()):
+        if old and all(old.get(key) == value for key, value in fields.items()):
             version = session.get(WorkoutVersion, (old["workout_id"], 1)) if old["workout_id"] else None
             if (not programme and not version) or (programme and version and version.items == programme.model_dump()["items"]):
                 entries.append({**fields, "id": old["id"], "workout_id": old["workout_id"]})
@@ -561,6 +623,7 @@ def accept(session, profile, week, payload, simulation=False, active=None):
         target.revision += 1
         target.plan = {"receipt": payload.id, "goal_revision": prepared.goal.revision,
                        "availability": request.availability.model_dump(), **proposal.model_dump(exclude={"sessions"}),
+                       **({"coach_input": draft["coach_input"]} if week_key == week and "coach_input" in draft else {}),
                        **({"programme_until": horizon, **review_stamp} if horizon else {}),
                        "sessions": by_week.get(week_key, [])}
         target.proposal = None

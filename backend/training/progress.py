@@ -138,15 +138,48 @@ def _progress(session, day, history, rule):
     return {**periods, "comparison": comparison}
 
 
+def recent_training(history, weeks, today):
+    """Quatre semaines civiles terminées et la semaine en cours, indépendamment du repère choisi."""
+    start = schedule.monday(today) - timedelta(weeks=4)
+    buckets = {}
+    for offset in range(5):
+        week = start + timedelta(weeks=offset)
+        buckets[week.isoformat()] = {"week": week.isoformat(), "through": min(week + timedelta(days=6), today).isoformat(),
+                                      "sessions": 0, "active_minutes": 0., "longest_minutes": None, "shortened": 0}
+    entries = {item["id"]: item for week in weeks for item in week["sessions"]}
+    recent = []
+    for item in history:
+        if not start.isoformat() <= item["day"] <= today.isoformat() or item["status"] not in {"done", "shortened"}:
+            continue
+        minutes = item["active_s"] / 60
+        if minutes <= 0:
+            continue
+        bucket = buckets[schedule.monday(date.fromisoformat(item["day"])).isoformat()]
+        bucket["sessions"] += 1
+        bucket["active_minutes"] += minutes
+        bucket["longest_minutes"] = max(bucket["longest_minutes"] or 0, round(minutes, 2))
+        bucket["shortened"] += item["status"] == "shortened"
+        planned = entries.get(item["planned_id"])
+        recent.append({"id": item["id"], "day": item["day"], "name": item["name"], "venue": item["venue"], "href": item["href"],
+                       "status": item["status"], "active_minutes": round(minutes, 2), "feeling": item["feeling"],
+                       "planned_minutes": planned["minutes"] if planned else None,
+                       "planned_effort": planned["effort"] if planned else None})
+    for bucket in buckets.values():
+        bucket["active_minutes"] = round(bucket["active_minutes"], 2)
+    return {"weeks": list(buckets.values()), "latest_sessions": recent[-5:]}
+
+
 def context(session, profile, simulation, on: date | None = None):
     goal = goals.read(session, profile)
     mode = "simulation" if simulation else "reel"
     weeks = schedule.coach_context(session, profile, simulation)
     history = _history(session, profile, mode, weeks)
-    progress = _progress(session, on or schedule.local_day(), history, goal.tracking if goal else None)
+    today = on or schedule.local_day()
+    progress = _progress(session, today, history, goal.tracking if goal else None)
     return {"active_training_goal": goal.model_dump() if goal else None,
             "training_schedule": weeks, "training_history": history,
-            "goal_progress": {"mode": mode, **progress}}
+            "goal_progress": {"mode": mode, **progress}, "recent_training": recent_training(history, weeks, today),
+            "planning_discussion": schedule.planning_discussion(session, profile, goal, simulation, today)}
 
 
 def month_context(data, day, offset=0, limit=24):
@@ -161,7 +194,7 @@ def month_context(data, day, offset=0, limit=24):
         if "incomplete_ids" in total:
             summary[period]["incomplete_ids"] = total["incomplete_ids"][-limit:]
             summary[period]["incomplete_total"] = len(total["incomplete_ids"])
-    return {"goal_progress": summary, "active_training_goal": data["active_training_goal"],
+    return {"goal_progress": summary, "active_training_goal": data["active_training_goal"], "planning_discussion": data["planning_discussion"],
             "training_history": history[offset:offset + limit], "history_total": len(history),
             "next_offset": offset + limit if offset + limit < len(history) else None,
             "training_schedule": [{**week, "sessions": sessions} for week in data["training_schedule"]
@@ -178,6 +211,7 @@ def chat_context(session, profile, simulation):
     trained = Counter(i["day"][:7] for i in data["training_history"])
     planned = Counter(i["day"][:7] for w in data["training_schedule"] for i in w["sessions"])
     current = month_context(data, today)
+    current["recent_training"] = data["recent_training"]
     # Garder aussi les prochains entraînements si la semaine chevauche deux mois.
     next_week = (schedule.monday(today) + timedelta(days=7)).isoformat()
     adjacent = [w for w in data["training_schedule"] if w["week"] in {schedule.monday(today).isoformat(), next_week}]

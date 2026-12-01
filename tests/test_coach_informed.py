@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import insert
@@ -313,6 +314,13 @@ class InformedCoachTests(unittest.TestCase):
         self.assertEqual(result['summary']['maxSpeed'], 5.)
         self.assertFalse(result['saved'])
         self.assertGreater(result['summary']['energy']['active_kcal'], 0)
+        with self.db.transaction() as session:
+            history = insights.context(session, 'ophelie')
+        history['observations'][0]['blocks'].insert(0, {
+            'kind': 'run', 'movement': 'run', 'active_s': 30, 'speed_avg': 12.})
+        with patch.object(insights, 'context', return_value=history):
+            after_burst = self.tool('recommend_workout', {'goal': 'endurance', 'duration_sec': 1800}, turn)
+        self.assertEqual(after_burst['summary']['maxSpeed'], 5.)
 
     def test_energy_ambiguity_does_not_rewrite_historical_calculation(self):
         inputs = [{'speed': 6.1, 'incline': 0, 'sec': 1800}]

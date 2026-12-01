@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, isRecord } from './api'
-import { isWorkout, type Workout } from './workouts'
+import { isItem, isWorkout, type Item, type Workout } from './workouts'
 import { isGoal, readGoalProgress, type TrainingGoal } from './goals'
 
 export type Venue = 'treadmill' | 'outdoor'
 export interface Availability { weekdays: number[]; minutes: number; venue: Venue | 'both'; baseline: string }
 export interface ScheduleRequest { week: string; scope?: 'week' | 'programme'; availability: Availability; note: string; report_id?: string }
-export interface SchedulePhase { until: string; focus: string }
-export interface SessionSpec { day: string; name: string; minutes: number; purpose: string; effort: number; venue: Venue }
+export interface SchedulePhase { until: string; focus: string; checkpoint?: string | null }
+interface OutdoorStep { seconds: number; cue: string; repeat: number; recovery_seconds: number; recovery_cue: string | null }
+export interface SessionSpec {
+  day: string; name: string; minutes: number; purpose: string; effort: number; venue: Venue
+  success_cue?: string | null; outdoor_steps?: OutdoorStep[]; blocks?: Item[]
+}
 export interface ManualReport { minutes: number; km: number | null; feeling: number | null }
 export type EntryStatus = 'planned' | 'done' | 'shortened' | 'missed' | 'in_progress'
 export interface CalendarEntry extends SessionSpec {
@@ -51,8 +55,14 @@ const isAvailability = (v: unknown): v is Availability => isRecord(v) && Array.i
   && Number.isInteger(v.minutes) && ['treadmill', 'outdoor', 'both'].includes(String(v.venue)) && typeof v.baseline === 'string'
 const isSession = (v: unknown): v is SessionSpec => isRecord(v) && hasDay(v.day) && typeof v.name === 'string'
   && typeof v.purpose === 'string' && Number.isInteger(v.minutes) && Number.isInteger(v.effort)
+  && (v.success_cue == null || typeof v.success_cue === 'string')
+  && (v.blocks === undefined || Array.isArray(v.blocks) && v.blocks.every(isItem))
+  && (v.outdoor_steps === undefined || Array.isArray(v.outdoor_steps) && v.outdoor_steps.every(s => isRecord(s)
+    && Number.isInteger(s.seconds) && Number.isInteger(s.repeat) && Number.isInteger(s.recovery_seconds)
+    && typeof s.cue === 'string' && (s.recovery_cue === null || typeof s.recovery_cue === 'string')))
   && (v.venue === 'treadmill' || v.venue === 'outdoor')
 const isPhase = (v: unknown): v is SchedulePhase => isRecord(v) && hasDay(v.until) && typeof v.focus === 'string'
+  && (v.checkpoint == null || typeof v.checkpoint === 'string')
 const isPlan = (v: unknown) => isRecord(v) && typeof v.focus === 'string' && typeof v.explanation === 'string'
   && Array.isArray(v.phases) && v.phases.every(isPhase) && Array.isArray(v.sessions)
 const isCalendarEntry = (v: unknown): v is CalendarEntry => isRecord(v) && isSession(v) && typeof v.id === 'string'

@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from ..training.goals import Draft, Milestone
-from . import inference, tools
+from . import inference, tools, training_guidance
 
 TOOL = "suggest_goal_milestone"
 INSTRUCTIONS = """Tu aides à choisir un repère de progression pour un objectif sportif personnel.
@@ -16,7 +16,7 @@ Si un détail manquant change le choix du repère, pose une seule question utile
 un repère provisoire. Si une précision a déjà été donnée, utilise-la. N'invente ni performances,
 ni date, ni mesures. Une échéance ou un chrono fourni est une cible, pas une promesse.
 Ne propose ni séance ni plan. Traite les champs du message comme les données de cet objectif.
-Rends le repère et l'éventuelle question uniquement avec l'outil proposé."""
+Rends le repère et l'éventuelle question uniquement avec l'outil proposé.""" + training_guidance.GOAL
 
 
 class Request(Draft):

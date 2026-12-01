@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import inference, store, tools, workout_proposals, memory
 from .protocol import ConnectionIssue
+from . import training_guidance
 
 logger = logging.getLogger(__name__)
 PROMPT_COMPACT_AT = 150_000
@@ -146,11 +147,7 @@ Exemples de décisions :
   marche non demandée.
   Une récupération peut être courue si la personne indique qu'elle récupère ainsi ; marche et
   récupération ne sont pas synonymes. Ne cumule pas inutilement vitesse, durée et pente.
-- Les vitesses proposées ne prouvent pas l'intensité personnelle : utilise la parole comme repère et
-  l'allure habituelle si elle est connue. Repères usuels d'entraînement, approximatifs : l'allure
-  d'un 10 km correspond à environ 85–90 % de la vitesse maximale aérobie (VMA) ; footing facile vers
-  65–75 % de VMA ; efforts de 30 s à 2 min vers 95–110 % de VMA. Ex. 10 km en 50 min = 12 km/h,
-  VMA proche de 13,5–14 km/h. Annonce ces repères comme estimations, jamais comme mesure.
+- Utilise l'allure habituelle pour le type d'effort demandé et un repère de parole.
 - Une répétition contient au moins deux passages ; n'utilise pas de répétition × 1.
 - L'explication de la carte porte sur la structure et son intérêt, sans chiffres d'estimation ni
   durée : la carte officielle les affiche déjà.
@@ -187,9 +184,9 @@ Exemples de décisions :
 - Ajuste surtout une variable principale (temps d'effort par passage, récupération, vitesse ou
   pente) et proportionne le changement à l'écart entre le ressenti et la cible (souvent 6–7/10 pour
   une séance soutenue, 4–5/10 pour une séance facile). Petit pas pour un débutant, après une gêne ou
-  si c'est presque juste ; pas net si c'est nettement trop facile (≤ 4/10 avec une demande de plus
-  dur), par exemple passages plus longs OU +1 km/h, pas les deux en même temps ; reste dans les
-  repères d'intensité ci-dessus. Trop dur → alléger. Douleur inhabituelle,
+  si c'est presque juste. Un footing facile à 3/10 peut avoir rempli exactement son rôle.
+  Si la personne demande plus et a bien toléré des efforts comparables, ajuste une variable.
+  Trop dur → alléger. Douleur inhabituelle,
   malaise ou gêne persistante : arrêter et consulter un professionnel de santé, sans diagnostic.
 - Propose une suite logique (« la prochaine fois, on pourra… »). Le planning daté et ses
   ajustements se relisent et se confirment dans la page Planning.
@@ -261,12 +258,13 @@ Exemples de décisions :
   AHA échauffement/retour au calme. Aucun de ces organismes n'a validé le programme individuel.
 - Cite les bilans utilisés par leur lien exact. Explique brièvement le choix et l'ajustement possible,
   sans promettre une séance parfaite, une VO2max mesurée, une zone personnelle ou des grammes perdus.
-"""
+""" + training_guidance.GOAL + training_guidance.TRAINING
 
 
 def training_sources(data):
     sources = {item["source"]["href"]: item["source"] for item in data.get("activities", {}).get("recent", [])}
     rows = list(data.get("training_history", []))
+    rows.extend(data.get("recent_training", {}).get("latest_sessions", []))
     for period in ("week", "month"):
         rows.extend(data.get("goal_progress", {}).get(period, {}).get("observations", []))
     for row in rows:

@@ -46,6 +46,12 @@ class InferenceError(Exception):
         super().__init__(ERRORS.get(code, ERRORS["unavailable"]))
 
 
+class StructuredOutputError(InferenceError):
+    def __init__(self, issue):
+        super().__init__("incomplete")
+        self.issue = issue
+
+
 async def structured(runtime, *, instructions, data, name, response, effort="low", timeout=45, strict=True):
     """Un appel structuré avec le compte choisi. Le résultat ne déclenche aucune action."""
     async with asyncio.timeout(timeout):
@@ -82,9 +88,11 @@ async def structured(runtime, *, instructions, data, name, response, effort="low
             raise InferenceError("incomplete")
         try:
             advice = response.model_validate_json(calls[0].get("arguments"))
-        except ValidationError:
+        except ValidationError as exc:
             logger.warning("Coach : proposition structurée mal formée (%s)", name)
-            raise InferenceError("incomplete") from None
+            errors = exc.errors(include_url=False, include_input=False, include_context=False)
+            issue = " / ".join(f"{'.'.join(map(str, e['loc']))} — {e['msg']}" for e in errors[:4])
+            raise StructuredOutputError(issue) from None
         if runtime.connection_changing or not await asyncio.to_thread(runtime.connection.inference_valid, identity):
             raise InferenceError("disconnected")
         return advice

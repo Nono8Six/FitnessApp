@@ -16,6 +16,22 @@ class Recommendation(workouts.Input):
     duration_sec: int = Field(default=1800, ge=900, le=7200)
 
 
+def _observed_anchor(history, gait):
+    for session in history['observations']:
+        if session['mode'] != 'reel' or session['feeling'] is None or session['feeling'] > 6:
+            continue
+        candidates = []
+        for block in session['blocks']:
+            movement = block.get('movement') or ('run' if block['kind'] == 'run' else None)
+            if (block['kind'] in {'steady', 'run'} and block['active_s'] >= 30 and block.get('speed_avg') is not None
+                    and (gait not in {'walk', 'run'} or movement == gait)):
+                candidates.append(block)
+        if candidates:
+            # Un bref pic rapide n'est pas une allure de base. Préférer un passage soutenu dans la durée.
+            return session, max(candidates, key=lambda b: (b['active_s'], -b['speed_avg']))
+    return None, None
+
+
 def recommend(session, profile, payload, request, weight, simulation=False):
     facts = memory.rows(session, profile)
     if any(r.status == 'pending' and r.details.get('key') == 'restriction' for r in facts):
@@ -27,18 +43,18 @@ def recommend(session, profile, payload, request, weight, simulation=False):
         return {'error': 'Ce format nécessite quinze minutes, début et fin compris. Demander une adaptation explicite.'}
     history = insights.context(session, profile, simulation)
     comfort = next((r for r in active if r.details.get('key') == 'comfortable_speed' and r.details.get('value') is not None), None)
-    observed = [o for o in history['observations'] if o['mode'] == 'reel' and o['feeling'] is not None and o['feeling'] <= 6]
     # Ce repère vient d'un bloc reçu et toléré, jamais d'un niveau éditorial du catalogue.
-    baseline = comfort.details['value'] if comfort else None
-    source = None
-    if baseline is None and observed:
-        candidate = observed[0]
-        steady = [b for b in candidate['blocks'] if b['active_s'] >= 30 and b.get('speed_avg') is not None]
-        if steady:
-            baseline = max(b['speed_avg'] for b in steady)
-            source = candidate['source']
     gait = limits.get('gait') or (comfort.details.get('gait') if comfort else None)
+    if comfort and gait in {'walk', 'run'} and comfort.details.get('gait') in {'walk', 'run'} and gait != comfort.details['gait']:
+        comfort = None
+    baseline = comfort.details['value'] if comfort else None
+    reference, anchor = (None, None) if comfort else _observed_anchor(history, gait)
+    if anchor:
+        baseline = anchor['speed_avg']
+        gait = anchor.get('movement') or ('run' if anchor['kind'] == 'run' else gait)
     if baseline is None:
+        if gait == 'run':
+            return {'needs_clarification': True, 'reason': 'À quelle allure ou sur quelle durée cours-tu actuellement à l’aise ?'}
         baseline, gait = 3.5, 'walk'
         assumption = 'Capacité inconnue : départ prudent en marche, à ajuster avec le ressenti.'
     else:
@@ -62,9 +78,8 @@ def recommend(session, profile, payload, request, weight, simulation=False):
     central = duration - 600
     # Ne pas allonger d'un coup une durée courue dont seule une courte exposition est connue.
     run_limit = central
-    if gait == 'run' and not comfort and observed:
-        run_limit = min(central, max((int(b['active_s']) for b in observed[0]['blocks']
-            if b.get('movement') == 'run' or b.get('kind') == 'run'), default=central)) if observed[0]['run_s'] else central
+    if gait == 'run' and anchor:
+        run_limit = min(central, int(anchor['active_s']))
     speed = round(baseline, 1)
     easy = round(min(speed, 3.5), 1)
     def block(kind, sec, value, movement='walk'):
@@ -73,7 +88,7 @@ def recommend(session, profile, payload, request, weight, simulation=False):
     if gait == 'run' and run_limit < central:
         # Alternance bornée : les récupérations ne sont jamais escamotées pour les calories.
         left = central
-        remaining_run = int(observed[0]['run_s']) if observed else central
+        remaining_run = max(run_limit, int(reference['run_s']))
         while left >= 150:
             effort = min(120, run_limit, remaining_run, left - 90)
             if effort < 30:
@@ -101,7 +116,8 @@ def recommend(session, profile, payload, request, weight, simulation=False):
     if errors:
         return {'error': ' '.join(errors), 'valid': False}
     return {'workout': workout.model_dump(), **preview, 'duration_sec': duration,
-            'basis': assumption, 'reference_session': source, 'constraints': limits, 'scientific_sources': SOURCES,
+            'basis': assumption, 'reference_session': reference['source'] if reference else None,
+            'constraints': limits, 'scientific_sources': SOURCES,
             'effort': 'Pouvoir parler en phrases ; réduire la dose si cet effort est trop difficile.',
             'note': 'Format FitnessApp fondé sur ces principes ; pas une séance optimale cliniquement validée. Pas de graisse perdue calculée.',
             'saved': False}

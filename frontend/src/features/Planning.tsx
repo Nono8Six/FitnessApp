@@ -4,11 +4,12 @@ import { CoachIcon } from '../components/Icons'
 import { Page } from '../components/Shell'
 import { Button, Chip, Disclosure, Group, Row, Segmented, Sheet, Skeleton } from '../components/ui'
 import { WorkoutError, WorkoutSummary } from '../components/WorkoutSummary'
+import { WorkoutBlocks } from '../components/WorkoutBlocks'
 import { errorMessage } from '../lib/api'
 import { clock, dec2 } from '../lib/format'
 import { href, navigate } from '../lib/router'
 import { acceptSchedule, dayText, saveOutdoor, shiftDay, suggestSchedule, useSchedule, weekdayIndex, weekStart,
-  type Availability, type CalendarActivity, type PlanDraft, type PlanEntry, type Schedule, type SchedulePhase } from '../lib/schedule'
+  type Availability, type CalendarActivity, type PlanDraft, type PlanEntry, type Schedule, type SchedulePhase, type SessionSpec } from '../lib/schedule'
 import { StartButton } from './Direct'
 import { ActivityMeta, PlanningPeriod, PlanningStatus, PlanningViews, revealPlanningItem, shortDays, VenueIcon, venueText, WeekDays } from './PlanningCalendar'
 import { GoalEditor } from './TrainingGoal'
@@ -24,8 +25,24 @@ function Phases({ phases }: { phases: SchedulePhase[] }) {
     <ol className="grid gap-3 px-4 pb-4">{phases.map(phase => <li key={phase.until} className="border-l-2 border-sep pl-3">
       <time dateTime={phase.until} className="text-footnote font-semibold text-accent">Jusqu’au {dayText(phase.until)}</time>
       <p className="mt-0.5 text-subhead wrap-anywhere">{phase.focus}</p>
+      {phase.checkpoint && <p className="mt-1 text-footnote text-label-2 wrap-anywhere"><strong>Repère de fin d’étape · </strong>{phase.checkpoint}</p>}
     </li>)}</ol>
   </Disclosure>
+}
+
+function SessionGuidance({ session }: { session: SessionSpec }) {
+  return <>
+    {session.success_cue && <p className="mt-2 text-subhead leading-relaxed wrap-anywhere">{session.success_cue}</p>}
+    {!!session.outdoor_steps?.length && <Disclosure title="Déroulé de la sortie" className="mt-2">
+      <ol className="grid gap-3 px-4 pb-4">{session.outdoor_steps.map((step, index) => <li key={index} className="text-subhead wrap-anywhere">
+        <strong className="num text-time">{step.repeat > 1 && `${step.repeat} × `}{clock(step.seconds)}</strong> · {step.cue}
+        {step.recovery_seconds > 0 && <p className="mt-1 text-footnote text-label-2">Entre les passages · {clock(step.recovery_seconds)} · {step.recovery_cue}</p>}
+      </li>)}</ol>
+    </Disclosure>}
+    {!!session.blocks?.length && <Disclosure title="Blocs sur tapis" className="mt-2">
+      <WorkoutBlocks data={{ name: session.name, items: session.blocks }} className="px-3 pb-3" />
+    </Disclosure>}
+  </>
 }
 
 function SetupSheet({ data, profile, report, close, receive }: {
@@ -166,6 +183,7 @@ function ReviewSheet({ data, draft, profile, close, change, saved }: {
           <span className="text-footnote text-label-2">{item.minutes} min · {venueText(item.venue)} · effort {item.effort}/10</span>
         </div>
         <p className="mt-1 text-subhead leading-relaxed text-label-2 wrap-anywhere">{item.purpose}</p>
+        <SessionGuidance session={item} />
         <label className="mt-3 block">
           <span className="sr-only">Jour pour {item.name}</span>
           <select className={`${field} bg-fill-3`} value={dates[i]} disabled={busy}
@@ -257,6 +275,7 @@ function SessionRow({ entry, today, profile, open, toggle, log }: {
       {open && <div className="planning-session-body">
         <p className="planning-description">{entry.purpose}</p>
         <p className="planning-description">Effort prévu <strong className="text-label">{entry.effort}/10</strong></p>
+        <SessionGuidance session={entry} />
         {entry.workout && <>
           {entry.day <= today && <StartButton workout={entry.workout} profile={profile} />}
           <Disclosure className="bg-surface-2" title="Détails du programme">

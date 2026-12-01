@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.coach import schedule_guidance, tools
 from backend.recording.metrics import VERSION
-from backend.storage.models import RecordedEntry, RecordedSession
+from backend.storage.models import RecordedEntry, RecordedSession, TrainingWeek
 from tests.test_coach import Connected, capture_transport, completed
 
 
@@ -45,6 +45,8 @@ class ScheduleTests(unittest.TestCase):
 
     def spec(self, day, venue="treadmill"):
         return {"day": day, "minutes": 20, "name": f"Endurance {day}", "purpose": "Bouger à un effort facile.",
+                "success_cue": "Tu peux parler en phrases. Ralentis si tu dois les couper.",
+                "outdoor_steps": [{"seconds": 1200, "cue": "Marche facile"}] if venue == "outdoor" else [],
                 "effort": 4, "venue": venue, "blocks": [
                     {"kind": kind, "sec": sec, "speed": 4, "incline": 0, "movement": "walk"}
                     for kind, sec in [("warmup", 300), ("steady", 600), ("cooldown", 300)]
@@ -87,6 +89,7 @@ class ScheduleTests(unittest.TestCase):
             templates = [{k: v for k, v in self.spec(self.week, venue).items() if k != "day"}
                          for venue in ("treadmill", "outdoor")]
             phase = {"until": context["fin_de_la_periode"], "focus": "Consolider la régularité",
+                     "checkpoint": "Même durée facile sur deux sorties, récupération habituelle.",
                      "cycle": [[{"weekday": 0, "template": 0}, {"weekday": 1, "template": 1}],
                                [{"weekday": 0, "template": 1}]]}
             yield completed([{"type": "function_call", "name": schedule_guidance.PROGRAMME_TOOL,
@@ -180,14 +183,28 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(outdoor.status_code, 200, outdoor.text)
         self.assertEqual([item["status"] for item in outdoor.json()["plan"]["sessions"]],
                          ["done", "missed", "shortened", "planned"])
-        revised = self.propose(self.spec("2026-11-28", "outdoor"), request=self.request(report_id=report))
+        note = "J’ai raccourci ma sortie dehors pour un rendez-vous."
+        revised = self.propose(self.spec("2026-11-28", "outdoor"), request=self.request(report_id=report, note=note))
         self.assertEqual(revised.status_code, 200, revised.text)
         new = revised.json()
         self.assertEqual(self.contexts[-1]["bilan_choisi"]["feeling"], 8)
         self.assertEqual(self.contexts[-1]["semaine_a_adapter"][1]["status"], "missed")
         self.assertEqual(self.contexts[-1]["semaine_a_adapter"][2]["manual"]["feeling"], 6)
+        workload = self.contexts[-1]["recent_training"]
+        self.assertEqual([w["sessions"] for w in workload["weeks"]], [0, 0, 0, 0, 2])
+        latest = workload["latest_sessions"][-1]
+        self.assertEqual((latest["active_minutes"], latest["planned_minutes"], latest["feeling"]), (12, 20, 6))
+        self.assertEqual(workload["weeks"][-1]["shortened"], 1)
+        with self.db.transaction() as session:
+            discussion = tools.profile_context(session, "arnaud", False)["planning_discussion"]
+            self.assertEqual((discussion[-1]["note"], discussion[-1]["status"]), (note, "pending"))
+            self.assertEqual(discussion[-1]["next_sessions"], new["data"]["sessions"])
+            self.assertEqual(tools.profile_context(session, "arnaud", True)["planning_discussion"], [])
         self.assertEqual([item["day"] for item in new["replaces"]], ["2026-11-26"])
         saved = self.accept(new).json()["plan"]["sessions"]
+        with self.db.transaction() as session:
+            discussion = tools.profile_context(session, "arnaud", False)["planning_discussion"]
+            self.assertEqual([(i["note"], i["status"]) for i in discussion], [(note, "accepted")])
         self.assertEqual([item["id"] for item in saved[:3]], [item["id"] for item in initial[:3]])
         self.assertEqual(saved[3]["day"], "2026-11-28")
         self.assertEqual(saved[0]["report"]["id"], report)
@@ -214,6 +231,35 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(reply.status_code, 409)
         self.assertIn("retour au calme automatique", reply.json()["detail"])
         self.assertIsNone(self.client.get(self.url).json()["proposal"])
+
+    def test_outdoor_intervals_require_exact_recovery_and_survive_confirmation(self):
+        item = self.spec(self.week, "outdoor")
+        series = {"repeat": 4, "seconds": 90, "cue": "Course soutenue et régulière",
+                  "recovery_seconds": 60, "recovery_cue": "Trot facile"}
+        item["outdoor_steps"] = [{"seconds": 360, "cue": "Échauffement"}, series, {"seconds": 300, "cue": "Fin facile"}]
+        series["recovery_seconds"] = 80
+        self.assertIn("1260", self.propose(item).json()["detail"])
+        series["recovery_seconds"] = 60
+        series["recovery_cue"] = None
+        self.assertIn("récupération", self.propose(item).json()["detail"])
+        series["recovery_cue"] = "Trot facile"
+        draft = self.propose(item).json()
+        plan = self.accept(draft).json()["plan"]["sessions"][0]
+        self.assertEqual(plan["outdoor_steps"][1], series)
+        self.assertEqual(plan["success_cue"], item["success_cue"])
+
+    def test_existing_outdoor_draft_without_interval_details_can_still_be_accepted(self):
+        draft = self.propose(self.spec(self.week, "outdoor")).json()
+        legacy = dict(draft["data"]["sessions"][0])
+        del legacy["outdoor_steps"], legacy["success_cue"]
+        with self.db.write() as session:
+            row = session.get(TrainingWeek, ("arnaud", self.week))
+            old_draft = {**draft, "data": {**draft["data"], "sessions": [legacy]}}
+            del old_draft["coach_input"]
+            row.proposal = old_draft
+        accepted = self.accept(draft).json()["plan"]["sessions"][0]
+        self.assertEqual(accepted["purpose"], legacy["purpose"])
+        self.assertNotIn("outdoor_steps", accepted)
 
     def test_month_reads_both_sides_of_a_week_only_in_the_right_month_and_profile(self):
         self.week = "2026-11-30"

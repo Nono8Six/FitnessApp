@@ -76,7 +76,7 @@ def context(session, profile, simulation=False):
                 'speed_avg': m['speed_avg'], 'incline_avg': m['incline_avg'], 'feeling': r['feeling'],
                 'mode': r['mode'], 'source': r['source'],
                 'run_s': sum(b['active_s'] for b in received if b['kind'] == 'run' or b['movement'] == 'run'),
-                'blocks': sorted(effort or received, key=lambda b: b.get('speed_avg') or 0, reverse=True)[:8]})
+                'blocks': sorted(effort or received, key=lambda b: (-b['active_s'], b.get('speed_avg') or 0))[:8]})
     # Le contexte reçoit le résumé ; les blocs complets restent lisibles via get_session.
     recent = [{k: r[k] for k in ('id', 'name', 'started_at', 'mode', 'phase', 'feeling', 'closed', 'source', 'profile', 'lost_entries')} |
         {'metrics': {k: v for k, v in r['metrics'].items() if k != 'blocks'},

@@ -51,7 +51,7 @@ const isEnergy = (v: unknown): v is Energy => isRecord(v)
   && (v.movement_ambiguous === undefined || typeof v.movement_ambiguous === 'boolean')
 const isStep = (v: unknown): v is Step => isRecord(v) && typeof v.kind === 'string' && Object.hasOwn(KIND_LABEL, v.kind)
   && finite(v.sec) && finite(v.speed) && finite(v.incline)
-const isItem = (v: unknown): v is Item => isStep(v) || (isRecord(v) && Number.isInteger(v.repeat)
+export const isItem = (v: unknown): v is Item => isStep(v) || (isRecord(v) && Number.isInteger(v.repeat)
   && Array.isArray(v.steps) && v.steps.length > 0 && v.steps.every(isStep))
 export const isPreview = (v: unknown): v is Preview => isRecord(v) && Array.isArray(v.blocks) && v.blocks.length > 0
   && v.blocks.every((b: unknown) => isStep(b) && isRecord(b) && finite(b.index) && finite(b.start) && finite(b.end) && typeof b.label === 'string')
