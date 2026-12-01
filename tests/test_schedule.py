@@ -80,6 +80,73 @@ class ScheduleTests(unittest.TestCase):
                 persisted_at=at, persisted_seq=0, lost_entries=0, feeling=feeling))
         return identifier
 
+    def programme(self, **fields):
+        async def transport(_token, payload):
+            context = json.loads(payload["input"][-1]["content"])
+            self.contexts.append(context)
+            templates = [{k: v for k, v in self.spec(self.week, venue).items() if k != "day"}
+                         for venue in ("treadmill", "outdoor")]
+            phase = {"until": context["fin_de_la_periode"], "focus": "Consolider la régularité",
+                     "cycle": [[{"weekday": 0, "template": 0}, {"weekday": 1, "template": 1}],
+                               [{"weekday": 0, "template": 1}]]}
+            yield completed([{"type": "function_call", "name": schedule_guidance.PROGRAMME_TOOL,
+                              "arguments": json.dumps({"templates": templates, "phases": [phase],
+                                  "focus": "Préparer la course", "explanation": "Alterner charge et récupération."})}])
+        self.runtime.transport = transport
+        response = self.client.post(self.url + "/suggest", json=self.request(scope="programme", **fields))
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_programme_spans_months_and_commits_all_weeks_together(self):
+        goal = {**self.goal, "revision": 1, "target_date": "2027-03-23"}
+        self.client.patch("/api/profiles/arnaud/goal", json=goal).raise_for_status()
+        draft = self.programme()
+        days = [item["day"] for item in draft["data"]["sessions"]]
+        self.assertEqual((days[:4], days[-2:]), (["2026-11-23", "2026-11-24", "2026-11-30", "2026-12-07"],
+                                                ["2027-03-16", "2027-03-22"]))
+        self.assertEqual(self.client.get(self.url + "/month?month=2027-03").json()["sessions"], [])
+        self.assertEqual(self.accept(draft, [{"slot": 0, "day": days[-1]}]).status_code, 409)
+        self.assertEqual(self.accept(draft, profile="ophelie").status_code, 409)
+        self.assertIsNone(self.client.get(self.url).json()["plan"])
+        self.accept(draft).raise_for_status()
+        last_week = self.client.get(self.url + "?week=2027-03-22").json()
+        self.assertEqual(last_week["plan"]["programme_until"], goal["target_date"])
+        self.assertEqual(last_week["plan"]["sessions"][0]["day"], days[-1])
+        self.assertEqual(self.accept(draft).json()["revision"], 1)
+        self.assertEqual([item["day"] for item in self.client.get(self.url + "/month?month=2027-03").json()["sessions"]],
+                         [d for d in days if d.startswith("2027-03")])
+        self.assertIsNone(self.client.get(self.url.replace("arnaud", "ophelie") + "?week=2027-03-22").json()["plan"])
+
+    def test_programme_adaptation_keeps_reports_and_rejects_a_newer_week(self):
+        draft = self.programme()
+        self.assertEqual(draft["until"], "2026-12-20")
+        initial = self.accept(draft).json()["plan"]["sessions"]
+        report = self.record(initial[0]["workout"], phase="stopped", feeling=8)
+        self.day = date(2026, 11, 25)
+        self.assertIn("manquée", self.client.get(self.url).json()["review_reason"]["message"])
+        revised = self.programme(report_id=report)
+        self.assertEqual(self.contexts[-1]["bilan_choisi"]["feeling"], 8)
+        self.assertEqual([i["status"] for i in self.contexts[-1]["semaine_a_adapter"][:2]], ["shortened", "missed"])
+        self.week = "2026-12-07"
+        other = self.propose(self.spec(self.week, "outdoor")).json()
+        self.accept(other).raise_for_status()
+        self.week = "2026-11-23"
+        self.assertEqual(self.accept(revised).status_code, 409)
+        self.assertEqual(self.client.get(self.url).json()["revision"], 1)
+        fresh = self.programme(report_id=report)
+        next_week_url = self.url + "?week=2026-11-30"
+        next_session = self.client.get(next_week_url).json()["plan"]["sessions"][0]
+        self.week = "2026-11-30"
+        self.propose(self.spec(self.week, "outdoor")).raise_for_status()
+        self.week = "2026-11-23"
+        saved = self.accept(fresh).json()
+        next_week = self.client.get(next_week_url).json()
+        self.assertIsNone(next_week["proposal"])
+        self.assertEqual(next_week["plan"]["sessions"][0]["workout_id"], next_session["workout_id"])
+        self.assertEqual([i["id"] for i in saved["plan"]["sessions"][:2]], [i["id"] for i in initial])
+        self.assertEqual(saved["plan"]["sessions"][0]["report"]["id"], report)
+        self.assertIsNone(saved["review_reason"])
+
     def test_confirmed_week_routes_to_workouts_and_is_profile_scoped(self):
         response = self.propose(self.spec("2026-11-23"), self.spec("2026-11-24", "outdoor"), invalid_first=True)
         self.assertEqual(response.status_code, 200, response.text)

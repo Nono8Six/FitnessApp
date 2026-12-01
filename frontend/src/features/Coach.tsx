@@ -324,7 +324,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
                   {turn.status === 'running' && <span role="status" className="flex items-center gap-1 font-normal"><span className="size-1.5 animate-pulse-dot rounded-full bg-accent" />Réponse en cours</span>}
                 </p>
                 {turn.answer ? <div className="coach-prose text-body leading-relaxed"><Markdown skipHtml components={{ img: () => null, a: ({ href: to, children }) => {
-                  const allowed = turn.sources.some(source => source.href === to)
+                  const allowed = to === href.prepareProgramme || turn.sources.some(source => source.href === to)
                   return allowed ? <a href={to}>{children}</a> : <span>{children}</span>
                 } }}>{turn.answer}</Markdown></div> : turn.status === 'running' ? <p className="text-subhead text-label-2">Le coach consulte vos données…</p> : null}
               </div>

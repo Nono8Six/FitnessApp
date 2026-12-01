@@ -1,10 +1,10 @@
 # FitnessApp — Objectifs et suivi avec le coach
 
-Plan de travail actif au 27 novembre 2026. Chaque profil définit ce qu’il veut accomplir. Le coach prépare les séances et ajuste le programme au fil des bilans. L’application montre la progression vers le repère choisi et la prochaine action.
+Plan de travail actif au 1er décembre 2026. Chaque profil définit ce qu’il veut accomplir. Le coach prépare les séances et ajuste le programme au fil des bilans. L’application montre la progression vers le repère choisi et la prochaine action.
 
 ## 1. Définir l’objectif et le point de départ
 
-**Livré sur `main`.** Depuis Aujourd’hui, Planning ou le Coach, la personne décrit son objectif avec ses mots. Le coach tient compte des bilans, demande une précision si nécessaire et propose un repère. La proposition montre la cible, la période, les séances incluses et l’échéance lorsqu’elle est connue. **En discuter** permet de la corriger. **Valider cet objectif** enregistre l’objectif du profil directement dans le chat. Aujourd’hui affiche sa progression et le Planning l’utilise pour préparer la semaine. La saisie manuelle reste disponible.
+**Livré sur `main`.** Depuis Aujourd’hui, Planning ou le Coach, la personne décrit son objectif avec ses mots. Le coach tient compte des bilans, demande une précision si nécessaire et propose un repère. La proposition montre la cible, la période, les séances incluses et l’échéance lorsqu’elle est connue. **En discuter** permet de la corriger. **Valider cet objectif** enregistre l’objectif du profil directement dans le chat. **Préparer mon programme** ouvre ensuite le choix des créneaux. Aujourd’hui affiche la progression. La saisie manuelle reste disponible.
 
 | Exemple d’objectif | Repère à confirmer |
 |---|---|
@@ -15,13 +15,15 @@ Plan de travail actif au 27 novembre 2026. Chaque profil définit ce qu’il veu
 
 Parcours vérifié le 1er décembre 2026 dans Chrome sur PC et à 390 px. Avec ChatGPT connecté, le coach a proposé le suivi de la plus longue sortie pour un 10 km, intégré une date précisée dans un second message et retrouvé l’objectif validé dans une nouvelle conversation.
 
-Pour préparer la semaine, le coach s’appuie sur les séances récentes, le niveau déclaré, les jours disponibles, la durée maximale et le lieu d’entraînement. Il demande une précision quand elle peut changer le programme. Le poids reste facultatif et sert aux estimations caloriques. Demander une autre donnée personnelle uniquement si son utilité pour l’objectif est claire.
+Pour préparer les séances, le coach s’appuie sur les bilans récents, le niveau déclaré, les jours disponibles, la durée maximale et le lieu d’entraînement. Il demande une précision quand elle peut changer le programme. Le poids reste facultatif et sert aux estimations caloriques. Demander une autre donnée personnelle uniquement si son utilité pour l’objectif est claire.
 
 ## 2. Préparer et ajuster les semaines
 
-**Livré sur `main`.** Le coach propose la semaine en cours ou la suivante. Avec un objectif daté, il présente aussi les étapes jusqu’à l’échéance. Pour une habitude, il explique le repère de la semaine. Chaque séance précise son but, sa durée, l’effort attendu et le lieu prévu. L’utilisateur peut déplacer ou écarter une séance avant de confirmer. Aujourd’hui montre la séance du jour et la suivante. Le Planning permet de les retrouver dans les vues **Semaine** et **Mois**.
+**Livré sur `main`.** Pour un objectif daté, le coach propose les étapes et les séances jusqu’à l’échéance, dans la limite de 52 semaines par proposition. Sans date, il prépare quatre semaines. On peut aussi choisir une seule semaine. Chaque séance précise son jour, son but, sa durée, son lieu et l’effort prévu. Avant de valider, la personne peut la déplacer sur un autre créneau de la même semaine ou l’écarter. Les séances validées apparaissent dans Aujourd’hui et dans les vues **Semaine** et **Mois** du Planning.
 
-Après une séance, **Préparer la suite** transmet le bilan et le ressenti au coach. Le coach s’appuie aussi sur les séances manquées et écourtées. Il explique le changement qu’il propose, par exemple alléger, déplacer ou maintenir une séance. La modification prend effet après confirmation et conserve les séances passées ou en cours ainsi que la date de l’objectif. Une sortie extérieure prévue peut être renseignée avec sa durée réelle, sa distance et son ressenti.
+Après un bilan, un nouveau ressenti ou un créneau manqué, **Revoir la suite avec le coach** ouvre la révision du programme. Une sortie dehors peut être renseignée avec sa durée réelle, sa distance et son ressenti. Le coach explique pourquoi il propose de maintenir ou d’ajuster les prochaines séances. La personne confirme avant la mise à jour. Les séances passées, écourtées ou en cours et leurs bilans sont conservés.
+
+Vérifié le 1er décembre 2026 avec ChatGPT connecté sur un profil temporaire. Pour un 10 km le 28 mars, le coach a proposé 34 séances en cinq étapes. Après une sortie déclarée de 8 minutes sur les 25 prévues, avec un effort de 8/10, il a proposé de remplacer la sortie suivante de 30 minutes par 12 minutes de marche. Les 33 séances à venir ont été validées et le bilan initial conservé. Le parcours de validation et de révision a également été vérifié dans Chrome.
 
 Deux profils peuvent préparer le même 10 km avec des semaines différentes. Les séances, les progrès et les propositions restent propres à chaque profil.
 
@@ -39,7 +41,7 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 - [x] Avec deux séances valides sur un objectif de trois séances par semaine, Aujourd’hui et le coach indiquent deux sur trois. Les totaux semaine et mois sont vérifiés autour d’un changement de période. Parcours vérifié dans Chrome avec un transport de test pour le coach.
 - [x] Une séance écourtée ou hors programme contribue selon le repère confirmé. Une séance manquée reste visible au planning. Les séances simulées restent séparées des résultats réels.
 - [x] Pour la course en continu, afficher une durée seulement quand les mesures établissent la continuité. Si un bilan est incomplet, expliquer ce qui manque. Une estimation du temps couru n’est jamais présentée comme une mesure.
-- [ ] Une séance difficile ou manquée mène à une proposition expliquée, vérifiable dans le planning, avec confirmation avant modification.
+- [x] Une séance difficile ou manquée mène à une proposition expliquée, vérifiable dans le planning, avec confirmation avant modification.
 - [ ] Vérifier sur deux profils avec le même événement et des niveaux différents que les séances, bilans et progrès correspondent au profil affiché.
 
 **Plan général archivé.** Les autres briques de FitnessApp restent consultables dans le [plan V1 général du 27 novembre](https://github.com/Nono8Six/FitnessApp/blob/4804a3e923ff6568bea9502f88e34e88f28eef97/PLAN_V1_FITNESS_APP.md).

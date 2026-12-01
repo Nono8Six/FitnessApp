@@ -3,18 +3,19 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import groupby
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import AfterValidator, Field, StringConstraints, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..coach import insights, memory, workout_proposals
 from ..recording import service
-from ..storage.models import RecordedSession, TrainingWeek
+from ..storage.models import RecordedSession, TrainingWeek, WorkoutVersion
 from . import goals, workouts
 from .execution import COOLDOWN_SECONDS
-from .profiles import ProfileConflict, get_profile
+from .profiles import ProfileConflict, get_profile, utc_now
 
 ID = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 
@@ -51,13 +52,13 @@ class Availability(workouts.Input):
 
 class Request(workouts.Input):
     week: Day
+    scope: Literal["week", "programme"] = "week"
     availability: Availability
     note: str = Field(default="", max_length=320)
     report_id: ID | None = None
 
 
-class SessionSpec(workouts.Input):
-    day: Day
+class SessionTemplate(workouts.Input):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     minutes: int = Field(ge=12, le=120)
     purpose: ShortText
@@ -66,26 +67,52 @@ class SessionSpec(workouts.Input):
     blocks: list[workouts.Step] = Field(max_length=12)
 
 
+class SessionSpec(SessionTemplate):
+    day: Day
+
+
 class Phase(workouts.Input):
     until: Day
     focus: ShortText
 
 
-class Proposal(workouts.Input):
+class ProgrammeDetails(workouts.Input):
     focus: ShortText
     explanation: ShortText
     phases: list[Phase] = Field(max_length=5)
+
+
+class Proposal(ProgrammeDetails):
     sessions: list[SessionSpec] = Field(max_length=7)
 
 
+class WeekSlot(workouts.Input):
+    weekday: Weekday
+    template: int = Field(ge=0, description="Index à partir de zéro dans templates.")
+
+
+class ProgrammePhase(Phase):
+    cycle: list[Annotated[list[WeekSlot], Field(max_length=7)]] = Field(min_length=1, max_length=4,
+        description="Semaines types successives, répétées pendant cette étape. Liste vide pour une semaine de repos.")
+
+
+class Programme(ProgrammeDetails):
+    phases: list[ProgrammePhase] = Field(min_length=1, max_length=5)
+    templates: list[SessionTemplate] = Field(max_length=24)
+
+
+class DatedProgramme(ProgrammeDetails):
+    sessions: list[SessionSpec] = Field(max_length=364)
+
+
 class Placement(workouts.Input):
-    slot: int = Field(ge=0, le=6)
+    slot: int = Field(ge=0, lt=364)
     day: Day
 
 
 class Accept(workouts.Input):
     id: ID
-    placements: list[Placement] = Field(max_length=7)
+    placements: list[Placement] = Field(max_length=364)
 
 
 class OutdoorLog(workouts.Input):
@@ -98,6 +125,8 @@ class OutdoorLog(workouts.Input):
 @dataclass(frozen=True)
 class Preparation:
     row: TrainingWeek | None
+    weeks: dict
+    until: date
     goal: goals.Goal
     weight: float | None
     rhythm: int
@@ -241,7 +270,31 @@ def view(session, profile, requested=None, simulation=False, active=None):
     return {"today": today.isoformat(), "week": week.isoformat(), "revision": row.revision if row else 0,
             "goal": goal.model_dump() if goal else None, "available": prior.plan["availability"] if prior else None,
             "plan": {**plan, "sessions": result} if plan else None, "proposal": row.proposal if row else None,
+            "review_reason": review_reason(session, profile, plan, today, simulation)
+                if plan and plan.get("programme_until", "") >= today.isoformat() and week >= monday(today) else None,
             "history": _calendar_history(session, profile, week, week + timedelta(days=7), simulation, result)}
+
+
+def review_reason(session, profile, plan, today, simulation):
+    """Un nouveau bilan ou un créneau manqué invite à la relecture, sans déclencher d'inférence."""
+    since = plan["reviewed_at"]
+    mode = "simulation" if simulation else "reel"
+    latest = func.max(RecordedSession.closed_at, func.coalesce(RecordedSession.feeling_updated_at, ""))
+    report = session.scalar(select(RecordedSession).where(RecordedSession.profile_id == profile,
+        RecordedSession.mode == mode, latest > since, RecordedSession.checkpoint["active_s"].as_float() > 0,
+        RecordedSession.checkpoint["phase"].as_string() != "cancelled").order_by(latest.desc()).limit(1))
+    if report:
+        return {"message": f"Nouveau bilan à prendre en compte · {report.workout_snapshot['name']}", "report_id": report.id}
+    weeks = session.scalars(select(TrainingWeek).where(TrainingWeek.profile_id == profile,
+        TrainingWeek.revision > 0, TrainingWeek.week.between(monday(date.fromisoformat(plan["reviewed_on"])).isoformat(),
+        monday(today).isoformat())).order_by(TrainingWeek.week.desc()))
+    for row in weeks:
+        for item in reversed(_sessions(session, profile, row, today, simulation)):
+            if item.get("manual", {}).get("updated_at", "") > since:
+                return {"message": f"Bilan de sortie à prendre en compte · {item['name']}", "report_id": None}
+            if item["status"] == "missed" and item["day"] >= plan["reviewed_on"]:
+                return {"message": f"Séance manquée · {item['name']}", "report_id": None}
+    return None
 
 
 def month_view(session, profile, requested=None, simulation=False, active=None):
@@ -279,42 +332,66 @@ def coach_context(session, profile, simulation=False):
 def _inputs(session, profile, request, simulation, active):
     now = local_day()
     week = week_date(request.week, now)
-    if week < monday(now) or week > monday(now) + timedelta(days=7):
-        raise ProfileConflict("Préparez la semaine en cours ou la suivante.")
     goal = goals.read(session, profile)
     if goal is None:
         raise ProfileConflict("Définissez d’abord votre objectif dans Aujourd’hui.")
+    row = _row(session, profile, week)
+    if week < monday(now) or (not goal.target_date and week > monday(now) + timedelta(days=7) and not (row and row.plan)):
+        raise ProfileConflict("Choisissez une semaine à venir de votre programme.")
+    until = week + timedelta(days=6)
+    if request.scope == "programme":
+        # Une confirmation transporte au maximum 52 semaines de placements dans le corps HTTP.
+        until = week + timedelta(weeks=52 if goal.target_date else 4) - timedelta(days=1)
+    if goal.target_date:
+        until = min(until, date.fromisoformat(goal.target_date))
+    if until < max(week, now):
+        raise ProfileConflict("L’échéance de cet objectif est dépassée pour la période choisie.")
     current = get_profile(session, profile)
     limits = workout_proposals.request_limits(session, profile)
     if limits["restrictions_to_confirm"]:
         raise ProfileConflict("Confirmez la restriction déclarée dans Coach › Mémoire avant de préparer la semaine.")
     limits["max_duration_sec"] = request.availability.minutes * 60
-    row = _row(session, profile, week)
+    weeks = {item.week: item for item in session.scalars(select(TrainingWeek).where(
+        TrainingWeek.profile_id == profile, TrainingWeek.week.between(week.isoformat(), until.isoformat())
+    ).order_by(TrainingWeek.week))}
     previous = _row(session, profile, week - timedelta(days=7))
-    current_entries = _sessions(session, profile, row, now, simulation, active)
+    scheduled_days = {item["workout_id"]: item["day"] for w in weeks.values() if w.plan
+                      for item in w.plan["sessions"] if item["workout_id"]}
+    reports = _reports(session, profile, scheduled_days, simulation)
+    current_entries = [item for w in weeks.values() for item in _sessions(session, profile, w, now, simulation, active, reports=reports)]
     previous_entries = _sessions(session, profile, previous, now, simulation, active)
-    locked = [entry for entry in current_entries if entry["status"] != "planned"]
+    locked = [entry for entry in current_entries if entry["status"] != "planned" or entry["day"] > until.isoformat()]
     locked_days = {entry["day"] for entry in locked}
     allowed = []
-    for offset in request.availability.weekdays:
+    for offset in range((until - week).days + 1):
         day = week + timedelta(days=offset)
-        if day >= now and day.isoformat() not in locked_days and (goal.target_date is None or day.isoformat() <= goal.target_date):
+        if day >= now and day.weekday() in request.availability.weekdays and day.isoformat() not in locked_days:
             allowed.append(day.isoformat())
     if not allowed:
-        raise ProfileConflict("Aucun créneau disponible dans cette semaine. Modifiez les jours choisis ou vérifiez l’échéance.")
+        raise ProfileConflict("Aucun créneau disponible sur cette période. Modifiez les jours choisis ou vérifiez l’échéance.")
     report = service.owned(session, profile, request.report_id) if request.report_id else None
     mode = "simulation" if simulation else "reel"
     if report and (report.mode != mode or not report.closed_at):
         raise ProfileConflict("Ce bilan ne peut pas servir à adapter ce planning.")
     recent = insights.listing(session, profile, mode=mode, limit=5)["items"]
     source = {**service.brief(report), "source": insights.link(report)} if report else None
+    programme_state = {}
+    if request.scope == "programme":
+        revisions = session.execute(select(TrainingWeek.week, TrainingWeek.revision).where(
+            TrainingWeek.profile_id == profile, TrainingWeek.revision > 0, TrainingWeek.week <= until.isoformat()))
+        feedback = session.execute(select(func.count(RecordedSession.id), func.max(RecordedSession.closed_at),
+            func.max(RecordedSession.feeling_updated_at)).where(RecordedSession.profile_id == profile,
+            RecordedSession.mode == mode, RecordedSession.closed_at.is_not(None))).one()
+        programme_state = {"versions": dict(revisions.all()), "feedback": tuple(feedback),
+                           "rhythm": current.weekly_goal, "until": until.isoformat()}
     fingerprint = hashlib.sha256(json.dumps({
         "date": now.isoformat(), "goal": goal.model_dump(mode="json", exclude={"tracking"} if goal.tracking is None else set()),
         "weight": current.weight_kg,
         "limits": limits, "current": current_entries, "previous": previous_entries,
         "version": row.revision if row else 0, "recent": recent, "report": source,
+        **programme_state,
     }, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-    return Preparation(row, goal, current.weight_kg, current.weekly_goal, limits, locked, allowed, source,
+    return Preparation(row, weeks, until, goal, current.weight_kg, current.weekly_goal, limits, locked, allowed, source,
                        previous_entries, current_entries, fingerprint)
 
 
@@ -331,6 +408,7 @@ def build_context(session, profile, request, simulation=False, active=None):
     return prepared.fingerprint, {
         "objectif": prepared.goal.model_dump(exclude={"revision"}), "rythme_reglages": prepared.rhythm,
         "semaine": request.week, "dates_autorisees": prepared.allowed, "limites": prepared.limits,
+        "fin_de_la_periode": prepared.until.isoformat(),
         "disponibilites": request.availability.model_dump(),
         "minutes_programme_tapis_max": (request.availability.minutes * 60 - COOLDOWN_SECONDS) // 60,
         "message_de_la_semaine": request.note,
@@ -340,14 +418,44 @@ def build_context(session, profile, request, simulation=False, active=None):
     }
 
 
-def _validate(proposal, request, goal, allowed, limits, weight):
+def expand_programme(programme, prepared, request):
+    start = date.fromisoformat(request.week)
+    phases = []
+    dated = []
+    allowed = set(prepared.allowed)
+    for phase in programme.phases:
+        end = date.fromisoformat(phase.until)
+        if end < max(start, local_day()) or end > prepared.until:
+            raise InvalidProposal("Les étapes doivent couvrir la période dans l’ordre.")
+        cycle = []
+        for week in phase.cycle:
+            slots = {slot.weekday: slot.template for slot in week}
+            if (len(slots) != len(week) or not slots.keys() <= set(request.availability.weekdays)
+                    or any(index >= len(programme.templates) for index in slots.values())):
+                raise InvalidProposal("Vérifiez les jours disponibles et les indices de séances de chaque semaine type.")
+            cycle.append(slots)
+        for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
+            week_index = (monday(day) - monday(start)).days // 7
+            index = cycle[week_index % len(cycle)].get(day.weekday())
+            if index is not None and day.isoformat() in allowed:
+                dated.append(SessionSpec(day=day.isoformat(), **programme.templates[index].model_dump()))
+        phases.append(Phase(until=phase.until, focus=phase.focus))
+        start = end + timedelta(days=1)
+    if programme.phases[-1].until != prepared.until.isoformat():
+        raise InvalidProposal("La dernière étape doit se terminer à fin_de_la_periode.")
+    return DatedProgramme(focus=programme.focus, explanation=programme.explanation, phases=phases, sessions=dated)
+
+
+def _validate(proposal, request, prepared):
     days = [item.day for item in proposal.sessions]
-    if len(set(days)) != len(days) or any(day not in allowed for day in days):
+    if len(set(days)) != len(days) or not set(days) <= set(prepared.allowed):
         raise InvalidProposal("Chaque séance doit occuper un jour disponible, une seule fois.")
     dates = [phase.until for phase in proposal.phases]
-    if dates != sorted(set(dates)) or any(day < local_day().isoformat() or not goal.target_date or day > goal.target_date for day in dates):
+    end = prepared.until.isoformat() if request.scope == "programme" else prepared.goal.target_date
+    if dates != sorted(set(dates)) or any(day < local_day().isoformat() or not end or day > end for day in dates):
         raise InvalidProposal("Les étapes doivent avancer dans l’ordre jusqu’à l’échéance de l’objectif.")
-    if goal.target_date and (not dates or dates[-1] != goal.target_date):
+    if end and (not dates or dates[-1] != end):
         raise InvalidProposal("La dernière étape doit se terminer à la date de l’objectif.")
     compiled = []
     for item in proposal.sessions:
@@ -374,7 +482,7 @@ def _validate(proposal, request, goal, allowed, limits, weight):
         except ValueError as exc:
             issue = exc.errors()[0]["msg"].removeprefix("Value error, ") if hasattr(exc, "errors") else str(exc)
             raise InvalidProposal(issue) from None
-        preview = workout_proposals.validated_preview(checked, weight, limits)
+        preview = workout_proposals.validated_preview(checked, prepared.weight, prepared.limits)
         if not preview["valid"]:
             raise InvalidProposal(preview["error"])
         compiled.append(programme)
@@ -385,14 +493,17 @@ def stage(session, profile, request, proposal, original, simulation=False, activ
     prepared = _inputs(session, profile, request, simulation, active)
     if original != prepared.fingerprint:
         raise ProfileConflict("Le planning ou les bilans ont changé. Demandez une nouvelle proposition.")
-    _validate(proposal, request, prepared.goal, prepared.allowed, prepared.limits, prepared.weight)
+    if isinstance(proposal, Programme):
+        proposal = expand_programme(proposal, prepared, request)
+    _validate(proposal, request, prepared)
     row = prepared.row
     if row is None:
         row = TrainingWeek(profile_id=profile, week=request.week, revision=0)
         session.add(row)
     row.proposal = {"id": uuid4().hex, "fingerprint": prepared.fingerprint, "request": request.model_dump(),
                     "allowed": prepared.allowed, "data": proposal.model_dump(),
-                    "replaces": [item for item in prepared.entries if item["status"] == "planned"]}
+                    "until": prepared.until.isoformat(),
+                    "replaces": [item for item in prepared.entries if item["status"] == "planned" and item["day"] <= prepared.until.isoformat()]}
     return row.proposal
 
 
@@ -407,25 +518,52 @@ def accept(session, profile, week, payload, simulation=False, active=None):
     prepared = _inputs(session, profile, request, simulation, active)
     if prepared.fingerprint != draft["fingerprint"]:
         raise ProfileConflict("Le planning ou les bilans ont changé. Demandez une nouvelle proposition.")
-    proposal = Proposal.model_validate(draft["data"])
+    multiweek = request.scope == "programme"
+    proposal = (DatedProgramme if multiweek else Proposal).model_validate(draft["data"])
     slots = [placement.slot for placement in payload.placements]
     if len(set(slots)) != len(slots) or any(slot >= len(proposal.sessions) for slot in slots):
         raise ProfileConflict("La sélection ne correspond plus à la proposition.")
+    if multiweek and any(monday(date.fromisoformat(p.day)) != monday(date.fromisoformat(proposal.sessions[p.slot].day))
+                         for p in payload.placements):
+        raise ProfileConflict("Déplacez la séance dans sa semaine de préparation.")
     chosen = [proposal.sessions[p.slot].model_copy(update={"day": p.day}) for p in payload.placements]
     proposal = proposal.model_copy(update={"sessions": chosen})
-    programmes = _validate(proposal, request, prepared.goal, prepared.allowed, prepared.limits, prepared.weight)
+    programmes = _validate(proposal, request, prepared)
     entries = [{k: value for k, value in item.items() if k not in {"status", "report"}} for item in prepared.locked]
+    existing = {entry["day"]: entry for entry in prepared.entries if entry["status"] == "planned"}
     for item, programme in zip(chosen, programmes):
+        fields = item.model_dump(exclude={"blocks"})
+        old = existing.get(item.day)
+        if old and all(old[key] == value for key, value in fields.items()):
+            version = session.get(WorkoutVersion, (old["workout_id"], 1)) if old["workout_id"] else None
+            if (not programme and not version) or (programme and version and version.items == programme.model_dump()["items"]):
+                entries.append({**fields, "id": old["id"], "workout_id": old["workout_id"]})
+                continue
         identifier = uuid4().hex
         workout_id = None
         if programme:
             workout_id = workouts.create_workout(session, profile, programme, author="chatgpt",
                                                  origin={"kind": "schedule", "entry_id": identifier})["id"]
-        entries.append({**item.model_dump(exclude={"blocks"}), "id": identifier, "workout_id": workout_id})
-    row.revision += 1
-    row.plan = {"receipt": payload.id, "goal_revision": prepared.goal.revision, "availability": request.availability.model_dump(),
-                **proposal.model_dump(exclude={"sessions"}), "sessions": sorted(entries, key=lambda item: item["day"])}
-    row.proposal = None
+        entries.append({**fields, "id": identifier, "workout_id": workout_id})
+    by_week = {key: list(group) for key, group in groupby(sorted(entries, key=lambda item: item["day"]),
+               key=lambda item: monday(date.fromisoformat(item["day"])).isoformat())}
+    start = date.fromisoformat(week)
+    review_stamp = {"reviewed_on": local_day().isoformat(), "reviewed_at": utc_now()}
+    for offset in range(0, (prepared.until - start).days + 1, 7):
+        week_key = (start + timedelta(days=offset)).isoformat()
+        target = prepared.weeks.get(week_key)
+        if target is None:
+            target = TrainingWeek(profile_id=profile, week=week_key, revision=0)
+            session.add(target)
+        prior = target.plan or {}
+        horizon = prepared.until.isoformat() if multiweek else (
+            prior.get("programme_until") if prior.get("goal_revision") == prepared.goal.revision else None)
+        target.revision += 1
+        target.plan = {"receipt": payload.id, "goal_revision": prepared.goal.revision,
+                       "availability": request.availability.model_dump(), **proposal.model_dump(exclude={"sessions"}),
+                       **({"programme_until": horizon, **review_stamp} if horizon else {}),
+                       "sessions": by_week.get(week_key, [])}
+        target.proposal = None
     session.flush()
     return view(session, profile, week, simulation, active)
 
@@ -441,10 +579,10 @@ def outdoor(session, profile, week, identifier, payload, simulation=False, activ
         raise ProfileConflict("Cette séance dehors ne peut pas recevoir de bilan pour le moment.")
     values = {**payload.model_dump(exclude={"revision"}), "mode": "simulation" if simulation else "reel"}
     previous = item.get("manual")
-    if {"mode": values["mode"], **(previous or {})} != values:
+    if not previous or any(previous.get(k, values["mode"] if k == "mode" else None) != v for k, v in values.items()):
         if row.revision != payload.revision:
             raise ProfileConflict("La semaine a changé. Rechargez-la avant de modifier ce bilan.")
-        row.plan = {**row.plan, "sessions": [{**entry, "manual": values} if entry["id"] == identifier else entry
+        row.plan = {**row.plan, "sessions": [{**entry, "manual": {**values, "updated_at": utc_now()}} if entry["id"] == identifier else entry
                                             for entry in row.plan["sessions"]]}
         row.revision += 1
     return view(session, profile, week, simulation, active)

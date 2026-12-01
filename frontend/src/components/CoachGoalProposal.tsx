@@ -43,6 +43,6 @@ export function CoachGoalProposal({ profile, turn, proposal, disabled, changed, 
       <Button size="md" disabled={saving || disabled || conflict} onClick={() => void confirm()}>{saving ? 'Validation…' : 'Valider cet objectif'}</Button>
       <Button size="md" variant="plain" disabled={saving || disabled} onClick={discuss}>En discuter</Button>
     </div>}
-    {status === 'accepted' && <a className="mt-2 inline-flex min-h-11 items-center text-subhead font-semibold text-accent" href={href.planning}>Ouvrir mon planning</a>}
+    {status === 'accepted' && <a className="mt-2 inline-flex min-h-11 items-center text-subhead font-semibold text-accent" href={href.prepareProgramme}>Préparer mon programme</a>}
   </section>
 }

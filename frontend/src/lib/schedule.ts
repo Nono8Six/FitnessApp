@@ -5,7 +5,7 @@ import { isGoal, readGoalProgress, type TrainingGoal } from './goals'
 
 export type Venue = 'treadmill' | 'outdoor'
 export interface Availability { weekdays: number[]; minutes: number; venue: Venue | 'both'; baseline: string }
-export interface ScheduleRequest { week: string; availability: Availability; note: string; report_id?: string }
+export interface ScheduleRequest { week: string; scope?: 'week' | 'programme'; availability: Availability; note: string; report_id?: string }
 export interface SchedulePhase { until: string; focus: string }
 export interface SessionSpec { day: string; name: string; minutes: number; purpose: string; effort: number; venue: Venue }
 export interface ManualReport { minutes: number; km: number | null; feeling: number | null }
@@ -27,6 +27,7 @@ export interface CalendarActivity extends CalendarItem {
 export interface ScheduleMonth { month: string; today: string; sessions: CalendarEntry[]; history: CalendarActivity[] }
 export interface PlanDraft {
   id: string
+  until?: string
   allowed: string[]
   request: ScheduleRequest
   replaces: SessionSpec[]
@@ -38,8 +39,9 @@ export interface Schedule {
   revision: number
   goal: TrainingGoal | null
   available: Availability | null
-  plan: { focus: string; explanation: string; phases: SchedulePhase[]; sessions: PlanEntry[]; goal_revision: number } | null
+  plan: { focus: string; explanation: string; phases: SchedulePhase[]; sessions: PlanEntry[]; goal_revision: number; programme_until?: string } | null
   proposal: PlanDraft | null
+  review_reason?: { message: string; report_id: string | null } | null
   history: CalendarActivity[]
 }
 
@@ -66,13 +68,16 @@ const isMonth = (v: unknown): v is ScheduleMonth => isRecord(v) && hasDay(v.toda
   && /^\d{4}-\d{2}$/.test(v.month) && Array.isArray(v.sessions) && v.sessions.every(isCalendarEntry) && hasHistory(v)
 const isDraft = (v: unknown): v is PlanDraft => isRecord(v) && typeof v.id === 'string' && Array.isArray(v.allowed)
   && v.allowed.every(hasDay) && Array.isArray(v.replaces) && v.replaces.every(isSession)
-  && isRecord(v.request) && isAvailability(v.request.availability) && isPlan(v.data) && isRecord(v.data)
+  && isRecord(v.request) && (v.request.scope === undefined || v.request.scope === 'week' || v.request.scope === 'programme' && hasDay(v.until))
+  && isAvailability(v.request.availability) && isPlan(v.data) && isRecord(v.data)
   && Array.isArray(v.data.sessions) && v.data.sessions.every(isSession)
 const isSchedule = (v: unknown): v is Schedule => isRecord(v) && hasDay(v.week) && hasDay(v.today)
   && Number.isInteger(v.revision) && (v.goal === null || isGoal(v.goal))
   && (v.available === null || isAvailability(v.available))
   && (v.plan === null || isPlan(v.plan) && isRecord(v.plan) && Array.isArray(v.plan.sessions)
     && v.plan.sessions.every(isEntry) && Number.isInteger(v.plan.goal_revision))
+  && (v.review_reason == null || isRecord(v.review_reason) && typeof v.review_reason.message === 'string'
+    && (v.review_reason.report_id === null || typeof v.review_reason.report_id === 'string'))
   && (v.proposal === null || isDraft(v.proposal)) && hasHistory(v)
 
 const path = (profile: string) => `/api/profiles/${encodeURIComponent(profile)}/schedule`
@@ -81,9 +86,9 @@ export const readSchedule = (profile: string, week?: string) =>
 export const readScheduleMonth = (profile: string, month?: string) =>
   api(`${path(profile)}/month${month ? `?month=${encodeURIComponent(month)}` : ''}`, { validate: isMonth })
 export const suggestSchedule = (profile: string, body: ScheduleRequest) =>
-  api(`${path(profile)}/suggest`, { method: 'POST', body, validate: isDraft, timeout: 114_000 })
+  api(`${path(profile)}/suggest`, { method: 'POST', body, validate: isDraft, timeout: body.scope === 'programme' ? 225_000 : 114_000 })
 export const acceptSchedule = (profile: string, week: string, id: string, placements: { slot: number; day: string }[]) =>
-  api(`${path(profile)}/${week}/accept`, { method: 'POST', body: { id, placements }, validate: isSchedule, timeout: 12_000 })
+  api(`${path(profile)}/${week}/accept`, { method: 'POST', body: { id, placements }, validate: isSchedule, timeout: 30_000 })
 export const saveOutdoor = (profile: string, week: string, id: string, revision: number, values: ManualReport) =>
   api(`${path(profile)}/${week}/outdoor/${id}`, { method: 'PATCH', body: { ...values, revision }, validate: isSchedule })
 

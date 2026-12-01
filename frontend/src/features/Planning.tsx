@@ -20,7 +20,7 @@ const label = 'mb-2 block text-subhead font-semibold'
 
 function Phases({ phases }: { phases: SchedulePhase[] }) {
   if (!phases.length) return null
-  return <Disclosure title="Étapes jusqu’à l’objectif">
+  return <Disclosure title="Étapes du programme">
     <ol className="grid gap-3 px-4 pb-4">{phases.map(phase => <li key={phase.until} className="border-l-2 border-sep pl-3">
       <time dateTime={phase.until} className="text-footnote font-semibold text-accent">Jusqu’au {dayText(phase.until)}</time>
       <p className="mt-0.5 text-subhead wrap-anywhere">{phase.focus}</p>
@@ -32,6 +32,12 @@ function SetupSheet({ data, profile, report, close, receive }: {
   data: Schedule; profile: string; report?: string; close: () => void; receive: (draft: PlanDraft) => void
 }) {
   const id = useId()
+  const [scope, setScope] = useState<'week' | 'programme'>(data.proposal ? data.proposal.request.scope ?? 'week' : 'programme')
+  const programme = scope === 'programme'
+  const deadline = data.goal?.target_date
+  const lastDay = shiftDay(data.week, deadline ? 363 : 27)
+  const until = deadline && deadline < lastDay ? deadline : lastDay
+  const programmeLabel = deadline ? (deadline <= lastDay ? 'Jusqu’à l’objectif' : '52 semaines') : '4 semaines'
   const [availability, set] = useState<Availability>(data.proposal?.request.availability ?? data.available
     ?? { weekdays: [], minutes: 30, venue: 'treadmill', baseline: '' })
   const [minutes, setMinutes] = useState(String(availability.minutes))
@@ -41,8 +47,9 @@ function SetupSheet({ data, profile, report, close, receive }: {
   const max = Number(minutes)
   const availableDays = Array.from({ length: 7 }, (_, i) => {
     const day = shiftDay(data.week, i)
-    const allowed = day >= data.today && (!data.goal?.target_date || day <= data.goal.target_date)
+    const thisWeek = day >= data.today && (!deadline || day <= deadline)
       && !data.plan?.sessions.some(entry => entry.day === day && entry.status !== 'planned')
+    const allowed = thisWeek || programme && shiftDay(day, 7) <= until
     return { day, allowed }
   })
   const possible = availability.weekdays.some(i => availableDays[i]?.allowed)
@@ -52,27 +59,33 @@ function SetupSheet({ data, profile, report, close, receive }: {
     setBusy(true); setError('')
     try {
       receive(await suggestSchedule(profile, {
-        week: data.week, availability: { ...availability, minutes: max, baseline: availability.baseline.trim() },
+        week: data.week, scope, availability: { ...availability, minutes: max, baseline: availability.baseline.trim() },
         note: note.trim(), report_id: report,
       }))
     } catch (err) { setError(errorMessage(err)) }
     finally { setBusy(false) }
   }
-  return <Sheet open title="Préparer la semaine" onClose={close} footer={
+  return <Sheet open title={data.plan || report ? 'Adapter la suite' : 'Préparer mon programme'} onClose={close} footer={
     <Button form={id} type="submit" className="w-full" disabled={busy || !possible || !Number.isInteger(max) || max < 15 || max > 120}>
-      {busy ? 'Le coach prépare la semaine…' : 'Demander au coach'}
+      {busy ? 'Le coach prépare les séances…' : 'Demander au coach'}
     </Button>
   }>
     <form id={id} onSubmit={submit}>
       <fieldset disabled={busy} className="grid min-w-0 gap-5">
+        <div>
+          <p className={label}>Période à préparer</p>
+          <Segmented label="Période à préparer" value={scope} onChange={setScope} disabled={busy}
+            options={[{ value: 'week', label: 'Une semaine' }, { value: 'programme', label: programmeLabel }]} />
+          {programme && <p className="mt-2 text-footnote text-label-2">Du {dayText(data.week > data.today ? data.week : data.today)} au {dayText(until)}.</p>}
+        </div>
         <fieldset className="min-w-0">
-          <legend className={label}>Jours disponibles</legend>
+          <legend className={label}>{programme ? 'Jours disponibles chaque semaine' : 'Jours disponibles'}</legend>
           <div className="planning-availability">
-            {availableDays.map(({ day, allowed }, i) => <Chip key={day} type="button" aria-label={dayText(day, true)}
+            {availableDays.map(({ day, allowed }, i) => <Chip key={day} type="button" aria-label={programme ? dayText(day, true).split(' ')[0] : dayText(day, true)}
               className="w-full justify-center !px-0"
               disabled={!allowed} selected={allowed && availability.weekdays.includes(i)} onClick={() => set(current => ({
                 ...current, weekdays: current.weekdays.includes(i) ? current.weekdays.filter(v => v !== i) : [...current.weekdays, i],
-              }))}><span>{shortDays[i]}</span><span className="num">{Number(day.slice(-2))}</span></Chip>)}
+              }))}><span>{shortDays[i]}</span>{!programme && <span className="num">{Number(day.slice(-2))}</span>}</Chip>)}
           </div>
           {availableDays.every(item => !item.allowed) && <p className="mt-2 text-subhead text-label-2">
             Aucun créneau à préparer sur cette semaine.
@@ -91,13 +104,13 @@ function SetupSheet({ data, profile, report, close, receive }: {
           <Segmented options={venues.map(item => ({ ...item }))} value={availability.venue}
             onChange={venue => set(current => ({ ...current, venue }))} label="Lieu d’entraînement" disabled={busy} />
         </div>
-        <Disclosure title="Préciser ton niveau ou ta semaine">
+        <Disclosure title="Préciser ton niveau ou tes contraintes">
           <div className="grid gap-4 px-1 pb-1 pt-1">
             <div><label className={label} htmlFor={`${id}-baseline`}>Point de départ (facultatif)</label>
               <textarea id={`${id}-baseline`} className={field} rows={2} maxLength={240}
                 placeholder="Par exemple, je cours 20 minutes à l’aise."
                 value={availability.baseline} onChange={event => set(current => ({ ...current, baseline: event.target.value }))} /></div>
-            <div><label className={label} htmlFor={`${id}-note`}>Cette semaine (facultatif)</label>
+            <div><label className={label} htmlFor={`${id}-note`}>À prendre en compte (facultatif)</label>
               <textarea id={`${id}-note`} className={field} rows={2} maxLength={320}
                 placeholder="Par exemple, une semaine chargée ou un besoin de récupération."
                 value={note} onChange={event => setNote(event.target.value)} /></div>
@@ -118,6 +131,10 @@ function ReviewSheet({ data, draft, profile, close, change, saved }: {
   const [error, setError] = useState('')
   const chosen = dates.flatMap((day, slot) => day ? [{ slot, day }] : [])
   const unique = new Set(chosen.map(item => item.day)).size === chosen.length
+  const programme = draft.request.scope === 'programme'
+  const groups = new Map<string, number[]>()
+  for (let week = data.week; week <= (draft.until ?? data.week); week = shiftDay(week, 7)) groups.set(week, [])
+  draft.data.sessions.forEach((item, index) => groups.get(weekStart(item.day))?.push(index))
   const save = async () => {
     if (busy || !unique) return
     setBusy(true); setError('')
@@ -127,18 +144,23 @@ function ReviewSheet({ data, draft, profile, close, change, saved }: {
   }
   return <Sheet open wide title="Proposition du coach" onClose={() => { if (!busy) close() }} footer={
     <Button className="w-full" disabled={busy || !unique} onClick={() => void save()}>
-      {busy ? 'Enregistrement…' : chosen.length ? 'Enregistrer la semaine' : 'Valider sans séance prévue'}
+      {busy ? 'Enregistrement…' : !chosen.length ? 'Valider sans séance prévue' : programme ? 'Valider le programme' : 'Enregistrer la semaine'}
     </Button>
   }>
     <h3 className="text-title2 wrap-anywhere">{draft.data.focus}</h3>
     <p className="mt-2 text-subhead leading-relaxed text-label-2 wrap-anywhere">{draft.data.explanation}</p>
-    {draft.replaces.length > 0 && <Disclosure title="Séances prévues à remplacer" className="mt-4">
+    {programme && draft.until && <p className="mt-3 text-headline">{chosen.length} séance{chosen.length > 1 ? 's' : ''} jusqu’au {dayText(draft.until)}</p>}
+    {draft.replaces.length > 0 && <Disclosure title="Séances futures concernées" className="mt-4">
       <ul className="grid gap-2 px-4 pb-4 text-subhead text-label-2">{draft.replaces.map(item => <li key={item.day}>
         {dayText(item.day, true)} · {item.name}
       </li>)}</ul>
     </Disclosure>}
-    {draft.data.sessions.length > 0 && <ol className="mt-5 grid gap-3">
-      {draft.data.sessions.map((item, i) => <li key={`${item.day}-${i}`} className="min-w-0 rounded-[14px] bg-surface-2 p-3.5">
+    {draft.data.phases.length > 0 && <div className="mt-4"><Phases phases={draft.data.phases} /></div>}
+    {Array.from(groups, ([week, indices]) => {
+      const slots = draft.allowed.filter(day => weekStart(day) === week)
+      const list = <ol className="grid gap-3">{indices.map(i => {
+        const item = draft.data.sessions[i]
+        return <li key={i} className="min-w-0 rounded-[14px] bg-surface-2 p-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h4 className="min-w-0 text-headline wrap-anywhere">{item.name}</h4>
           <span className="text-footnote text-label-2">{item.minutes} min · {venueText(item.venue)} · effort {item.effort}/10</span>
@@ -148,13 +170,18 @@ function ReviewSheet({ data, draft, profile, close, change, saved }: {
           <span className="sr-only">Jour pour {item.name}</span>
           <select className={`${field} bg-fill-3`} value={dates[i]} disabled={busy}
             onChange={event => setDates(current => current.map((day, index) => index === i ? event.target.value : day))}>
-            {draft.allowed.map(day => <option key={day} value={day}>{dayText(day, true)}</option>)}
+            {slots.map(day => <option key={day} value={day}>{dayText(day, true)}</option>)}
             <option value="">Mettre de côté</option>
           </select>
         </label>
-      </li>)}
-    </ol>}
-    {draft.data.phases.length > 0 && <div className="mt-4"><Phases phases={draft.data.phases} /></div>}
+      </li>})}</ol>
+      if (!programme) return <div key={week} className="mt-5">{list}</div>
+      const count = indices.filter(i => dates[i]).length
+      return <Disclosure key={week} className="mt-3" defaultOpen={week === data.week}
+        title={`Semaine du ${dayText(week)} · ${count} séance${count > 1 ? 's' : ''}`}>
+        <div className="px-3 pb-3">{indices.length ? list : <p className="text-subhead text-label-2">Aucune nouvelle séance proposée.</p>}</div>
+      </Disclosure>
+    })}
     {!unique && <p role="alert" className="mt-3 text-subhead text-orange">Choisis un jour différent pour chaque séance.</p>}
     {error && <p role="alert" className="mt-3 text-subhead text-red">{error}</p>}
     <Button size="md" variant="plain" className="mt-3" disabled={busy} onClick={change}>Revoir mes créneaux</Button>
@@ -270,9 +297,9 @@ function HistoryRow({ activity }: { activity: CalendarActivity }) {
 
 const firstSessionOn = (day: string) => document.querySelector<HTMLElement>(`[data-planning-day="${day}"]`)
 
-function WeekPlanning({ profile, week, day, report }: { profile: string; week?: string; day?: string; report?: string }) {
+function WeekPlanning({ profile, week, day, report, prepare }: { profile: string; week?: string; day?: string; report?: string; prepare?: boolean }) {
   const { state, reload, update } = useSchedule(profile, week)
-  const [sheet, setSheet] = useState<'setup' | 'review' | 'goal'>()
+  const [sheet, setSheet] = useState<'setup' | 'review' | 'goal' | undefined>(prepare || report ? 'setup' : undefined)
   const [received, setReceived] = useState<PlanDraft>()
   const [entry, setEntry] = useState<PlanEntry>()
   const [notice, setNotice] = useState('')
@@ -294,7 +321,7 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
   const calendar = [...sessions, ...history]
   const days = data ? Array.from({ length: 7 }, (_, i) => shiftDay(data.week, i)) : []
   const currentWeek = data && days.includes(data.today)
-  const canPlan = data && weekEnd && data.week <= shiftDay(data.today, 7) && weekEnd >= data.today
+  const canPlan = data && weekEnd && (data.goal?.target_date || data.plan || data.week <= shiftDay(data.today, 7)) && weekEnd >= data.today
     && (!data.goal?.target_date || data.goal.target_date >= data.today && data.goal.target_date >= data.week)
   const upcoming = sessions.filter(item => item.status === 'planned' || item.status === 'in_progress')
   const past = [...sessions.filter(item => item.status !== 'planned' && item.status !== 'in_progress'), ...history]
@@ -336,9 +363,14 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
           </PlanningPeriod>
           <section id="planning-agenda" aria-labelledby="planning-sessions-heading" className="planning-agenda">
             {notice && <p role="status" className="planning-notice">{notice}</p>}
+            {canPlan && data.review_reason && !draft && <button type="button" className="planning-proposal pressable" onClick={() => setSheet('setup')}>
+              <span className="planning-proposal-icon"><CoachIcon size={21} aria-hidden /></span>
+              <span><strong>Revoir la suite avec le coach</strong><span>{data.review_reason.message}</span></span>
+              <ChevronRight size={18} aria-hidden />
+            </button>}
             {canPlan && data.goal && draft && <button type="button" className="planning-proposal pressable" onClick={() => setSheet('review')}>
               <span className="planning-proposal-icon"><CoachIcon size={21} aria-hidden /></span>
-              <span><strong>Une proposition est prête</strong><span>Relire les séances et les créneaux</span></span>
+              <span><strong>Une proposition est prête</strong><span>{draft.request.scope === 'programme' && draft.until ? `Programme jusqu’au ${dayText(draft.until)}` : 'Relire les séances et les créneaux'}</span></span>
               <ChevronRight size={18} aria-hidden />
             </button>}
             {calendar.length > 0 ? <>
@@ -358,7 +390,7 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
             </> : <div className="planning-empty">
               <span className="planning-empty-icon">{!data.goal && canPlan ? <Target size={24} aria-hidden /> : <CalendarDays size={24} aria-hidden />}</span>
               <h2 id="planning-sessions-heading" className="text-title2">
-                {!data.goal && canPlan ? 'Définis ton objectif' : canPlan && !data.plan ? 'Prépare ta semaine' : 'Semaine sans séance'}
+                {!data.goal && canPlan ? 'Définis ton objectif' : canPlan && !data.plan ? 'Prépare ton programme' : 'Semaine sans séance'}
               </h2>
               {!data.goal && canPlan && <>
                 <p className="planning-description">Le coach adaptera les séances à ce que tu veux accomplir.</p>
@@ -387,6 +419,7 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
             </div>
             <h2 className="text-title2 wrap-anywhere">{data.goal.description}</h2>
             <p className="planning-description">{data.goal.milestone}</p>
+            {data.plan?.programme_until && <p className="planning-description">Programme prévu jusqu’au {dayText(data.plan.programme_until)}.</p>}
             {data.goal.target_date && <p className="planning-goal-date"><CalendarDays size={15} aria-hidden />
               <time dateTime={data.goal.target_date}>{dayText(data.goal.target_date)}</time></p>}
             <a href={href.coachGoal} className="inline-flex min-h-11 items-center gap-2 text-subhead font-semibold text-accent">
@@ -408,17 +441,17 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
       </div>
       {sheet === 'goal' && <GoalEditor profile={profile} goal={data.goal} close={close}
         reload={() => { close(); reload() }} saved={goal => saved({ ...data, goal }, 'Objectif enregistré.')} />}
-      {sheet === 'setup' && <SetupSheet data={{ ...data, proposal: draft ?? null }} profile={profile} report={report}
+      {sheet === 'setup' && data.goal && canPlan && <SetupSheet data={{ ...data, proposal: draft ?? null }} profile={profile} report={report ?? data.review_reason?.report_id ?? undefined}
         close={close} receive={value => { setReceived(value); setSheet(current => current === 'setup' ? 'review' : current) }} />}
       {sheet === 'review' && draft && <ReviewSheet data={data} draft={draft} profile={profile} close={close}
-        change={() => setSheet('setup')} saved={value => saved(value, 'Semaine enregistrée.')} />}
+        change={() => setSheet('setup')} saved={value => saved(value, draft.request.scope === 'programme' ? 'Programme enregistré.' : 'Semaine enregistrée.')} />}
       {entry && <OutdoorSheet data={data} entry={entry} profile={profile} close={close}
         saved={value => saved(value, 'Bilan de la sortie enregistré.')} />}
     </>}
   </>
 }
 
-export function Planning(props: { profile: string; week?: string; day?: string; report?: string; view?: 'month'; month?: string }) {
+export function Planning(props: { profile: string; week?: string; day?: string; report?: string; prepare?: boolean; view?: 'month'; month?: string }) {
   return <Page title="Planning" back={props.report ? { label: 'Bilan', href: href.report(props.report) } : undefined}>
     <div className="planning-page">
       {props.view === 'month' ? <Suspense fallback={<Skeleton label="Chargement du mois" />}>
