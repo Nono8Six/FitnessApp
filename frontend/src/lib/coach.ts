@@ -1,5 +1,6 @@
 import { api, ApiError, isRecord } from './api'
 import { apiPath } from './environment'
+import { isGoalPayload, type Tracking, type TrainingGoal } from './goals'
 import { isPlanningDayLink } from './router'
 import { isPreview, isWorkout, isWorkoutInput, type Preview, type Workout, type WorkoutInput } from './workouts'
 
@@ -19,6 +20,13 @@ const isWorkoutProposal = (v: unknown): v is WorkoutProposal => isRecord(v) && t
 export interface Conversation { id: string; title: string; created_at: string; updated_at: string; archived_at: string | null }
 export interface Source { id: string; version: number; name: string; href: string }
 export interface Proposal { content: string; quote: string; saved_memory_id?: string | null }
+export interface GoalProposal {
+  goal: TrainingGoal & { tracking: Tracking }
+  status: 'pending' | 'accepted' | 'superseded'
+}
+const isGoalProposal = (v: unknown): v is GoalProposal => isRecord(v)
+  && isGoalPayload(v.goal) && v.goal.tracking !== null
+  && (v.status === 'pending' || v.status === 'accepted' || v.status === 'superseded')
 /** Question à choix du coach ; « Autre » est ajouté par l'interface. */
 export interface Question { label: string; options: string[] }
 export interface Turn {
@@ -26,6 +34,7 @@ export interface Turn {
   status: 'running' | 'completed' | 'interrupted' | 'failed'; error: string | null; error_message: string | null
   model: string | null; sources: Source[]; proposals: Proposal[]; created_at: string; updated_at: string
   workout_proposals: WorkoutProposal[]
+  goal_proposal?: GoalProposal | null
   /** Absent d'un serveur antérieur à la migration 0008. */
   questions?: Question[]
   usage: { requests: number; reports: { input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null }[] }
@@ -50,6 +59,7 @@ export const isTurn = (v: unknown): v is Turn => isRecord(v) && typeof v.id === 
   && Array.isArray(v.sources) && v.sources.every(isSource) && Array.isArray(v.proposals)
   && v.proposals.every(p => isRecord(p) && typeof p.content === 'string' && typeof p.quote === 'string')
   && Array.isArray(v.workout_proposals) && v.workout_proposals.every(isWorkoutProposal)
+  && (v.goal_proposal == null || isGoalProposal(v.goal_proposal))
   && (v.questions === undefined || Array.isArray(v.questions) && v.questions.every(isQuestion))
   && isRecord(v.usage) && Number.isInteger(v.usage.requests) && Array.isArray(v.usage.reports)
   && v.usage.reports.every(r => isRecord(r) && ['input_tokens', 'output_tokens', 'cached_input_tokens'].every(k => r[k] === null || Number.isInteger(r[k])))
@@ -59,6 +69,8 @@ const pageOf = <T,>(valid: (v: unknown) => v is T) => (v: unknown): v is PageDat
   && Array.isArray(v.items) && v.items.every(valid) && Number.isInteger(v.total)
   && (v.next_offset === null || Number.isInteger(v.next_offset)) && typeof v.partial === 'boolean'
 export const coachUrl = (profile: string) => `/api/profiles/${encodeURIComponent(profile)}/coach`
+export const confirmGoalProposal = (profile: string, turn: string) =>
+  api(`${coachUrl(profile)}/messages/${turn}/goal/confirm`, { method: 'POST', validate: isGoalProposal })
 export const readWorkoutProposal = (profile: string, id: string) => api(`${coachUrl(profile)}/workout-proposals/${id}`, { validate: isWorkoutProposal })
 export const acceptWorkoutProposal = (profile: string, id: string, edited?: WorkoutInput) => api(`${coachUrl(profile)}/workout-proposals/${id}/accept`, {
   method: 'POST', body: edited ? { edited_workout: edited } : {}, validate: isWorkout,

@@ -1,4 +1,4 @@
-"""Objectif explicite du profil, confirmé indépendamment du chat."""
+"""Objectif du profil, confirmé dans l'éditeur ou dans la conversation."""
 from datetime import date
 from typing import Annotated, Literal
 
@@ -50,6 +50,11 @@ class Save(Draft):
     milestone: Milestone
     tracking: Tracking | None = None
     revision: int = Field(ge=0)
+
+
+class Proposal(Draft):
+    milestone: Milestone
+    tracking: Tracking
 
 
 class Goal(Save):

@@ -4,7 +4,7 @@ Plan de travail actif au 27 novembre 2026. Chaque profil définit ce qu’il veu
 
 ## 1. Définir l’objectif et le point de départ
 
-**Livré sur `main`.** **Mon objectif**, depuis Aujourd’hui ou Planning, permet de créer et modifier un objectif actif par profil. L’utilisateur le décrit avec ses mots et ajoute une échéance si elle est utile. Le coach peut demander une précision et suggérer un repère. L’utilisateur confirme le repère, qui reste disponible dans les nouvelles conversations.
+**Livré sur `main`.** Depuis Aujourd’hui, Planning ou le Coach, la personne décrit son objectif avec ses mots. Le coach tient compte des bilans, demande une précision si nécessaire et propose un repère. La proposition montre la cible, la période, les séances incluses et l’échéance lorsqu’elle est connue. **En discuter** permet de la corriger. **Valider cet objectif** enregistre l’objectif du profil directement dans le chat. Aujourd’hui affiche sa progression et le Planning l’utilise pour préparer la semaine. La saisie manuelle reste disponible.
 
 | Exemple d’objectif | Repère à confirmer |
 |---|---|
@@ -12,6 +12,8 @@ Plan de travail actif au 27 novembre 2026. Chaque profil définit ce qu’il veu
 | Courir 30 minutes en continu | Durée de course continue observée |
 | Finir un 10 km fin mars 2027 | Étapes datées et repère choisi selon le niveau de départ |
 | Retrouver le plaisir de bouger | Régularité des séances et évolution du ressenti déclaré |
+
+Parcours vérifié le 1er décembre 2026 dans Chrome sur PC et à 390 px. Avec ChatGPT connecté, le coach a proposé le suivi de la plus longue sortie pour un 10 km, intégré une date précisée dans un second message et retrouvé l’objectif validé dans une nouvelle conversation.
 
 Pour préparer la semaine, le coach s’appuie sur les séances récentes, le niveau déclaré, les jours disponibles, la durée maximale et le lieu d’entraînement. Il demande une précision quand elle peut changer le programme. Le poids reste facultatif et sert aux estimations caloriques. Demander une autre donnée personnelle uniquement si son utilité pour l’objectif est claire.
 

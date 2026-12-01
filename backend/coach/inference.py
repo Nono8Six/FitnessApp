@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 ERRORS = {**MESSAGES,
     'memory_error': 'Certains faits n’ont pas pu être mémorisés. Vérifiez la Mémoire du coach avant de vous appuyer dessus.',
     'workout_invalid': 'La proposition reste invalide. Aucun programme correspondant n’a été enregistré. Précisez la demande pour réessayer.',
+    'goal_invalid': 'Le coach n’a pas pu préparer un objectif valide. Demande-lui de reformuler le repère.',
     "limit": "Limite d’utilisation ChatGPT atteinte. Consultez votre usage avant de réessayer.",
     "usage_unavailable": "L’usage du forfait ne peut pas être vérifié. Réessayez plus tard.",
     "unsupported": "Ce modèle ou cette fonction n’est pas disponible avec la connexion actuelle.",

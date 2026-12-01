@@ -43,11 +43,15 @@ export interface GoalAdvice {
   question: string | null
 }
 
-export function isGoal(value: unknown): value is TrainingGoal {
+export function isGoalPayload(value: unknown): value is TrainingGoal {
   return isRecord(value) && typeof value.description === 'string' && typeof value.milestone === 'string'
     && (value.target_date === null || typeof value.target_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.target_date))
     && (value.tracking === null || isTracking(value.tracking))
-    && typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision > 0
+    && typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision >= 0
+}
+
+export function isGoal(value: unknown): value is TrainingGoal {
+  return isGoalPayload(value) && value.revision > 0
 }
 
 function isAdvice(value: unknown): value is GoalAdvice {

@@ -6,7 +6,7 @@ import { Button, Chip, Disclosure, Group, Row, Segmented, Sheet, Skeleton } from
 import { WorkoutError, WorkoutSummary } from '../components/WorkoutSummary'
 import { errorMessage } from '../lib/api'
 import { clock, dec2 } from '../lib/format'
-import { href } from '../lib/router'
+import { href, navigate } from '../lib/router'
 import { acceptSchedule, dayText, saveOutdoor, shiftDay, suggestSchedule, useSchedule, weekdayIndex, weekStart,
   type Availability, type CalendarActivity, type PlanDraft, type PlanEntry, type Schedule, type SchedulePhase } from '../lib/schedule'
 import { StartButton } from './Direct'
@@ -346,8 +346,8 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
                 <h2 id="planning-sessions-heading" className="text-title2">{upcoming.length ? 'À faire' : 'Séances passées'}</h2>
                 {canPlan && (data.goal ? <Button size="md" variant="plain" className="planning-compact-button"
                   onClick={() => setSheet('setup')}><CoachIcon size={17} aria-hidden />{data.plan ? 'Adapter' : 'Préparer'}</Button>
-                  : <Button size="md" variant="plain" className="planning-compact-button" aria-label="Définir mon objectif"
-                    onClick={() => setSheet('goal')}><Target size={17} aria-hidden />Mon objectif</Button>)}
+                  : <Button size="md" variant="plain" className="planning-compact-button" aria-label="Définir mon objectif avec le coach"
+                    onClick={() => navigate(href.coachGoal)}><Target size={17} aria-hidden />Mon objectif</Button>)}
               </div>
               {picked && days.includes(picked) && !calendar.some(item => item.day === picked) &&
                 <p id="planning-day-off" role="status" className="planning-day-off">Aucune séance le {dayText(picked, true)}.</p>}
@@ -362,7 +362,8 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
               </h2>
               {!data.goal && canPlan && <>
                 <p className="planning-description">Le coach adaptera les séances à ce que tu veux accomplir.</p>
-                <Button onClick={() => setSheet('goal')}>Définir mon objectif</Button>
+                <Button onClick={() => navigate(href.coachGoal)}><CoachIcon size={18} aria-hidden />Définir avec le coach</Button>
+                <Button size="md" variant="plain" onClick={() => setSheet('goal')}>Saisir moi-même</Button>
               </>}
               {data.goal && canPlan && <>
                 <p className="planning-description">{report ? 'Le coach tiendra compte du bilan que tu viens d’ouvrir.'
@@ -388,6 +389,8 @@ function WeekPlanning({ profile, week, day, report }: { profile: string; week?: 
             <p className="planning-description">{data.goal.milestone}</p>
             {data.goal.target_date && <p className="planning-goal-date"><CalendarDays size={15} aria-hidden />
               <time dateTime={data.goal.target_date}>{dayText(data.goal.target_date)}</time></p>}
+            <a href={href.coachGoal} className="inline-flex min-h-11 items-center gap-2 text-subhead font-semibold text-accent">
+              <CoachIcon size={16} aria-hidden />Revoir avec le coach</a>
           </section>
           {data.plan && <>
             {data.plan.goal_revision !== data.goal.revision && <p className="planning-description text-orange">

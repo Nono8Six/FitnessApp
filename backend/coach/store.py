@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import object_session
 
 from ..storage.models import CoachMemory, CoachTurn, Conversation
+from ..training import goals
 from ..training.profiles import get_profile, utc_now
 from ..training.workouts import Input, Target
 
@@ -148,12 +149,32 @@ def reserve(session, profile, conversation, payload):
 
 def save_turn(session, profile, identifier, **values):
     row = owned(session, CoachTurn, profile, identifier)
+    if values.get("goal_proposal"):
+        # Une reformulation aboutie retire uniquement les brouillons de ce fil.
+        pending = select(CoachTurn).where(CoachTurn.conversation_id == row.conversation_id,
+            CoachTurn.profile_id == profile, CoachTurn.id != row.id,
+            CoachTurn.goal_proposal["status"].as_string() == "pending")
+        for earlier in session.scalars(pending):
+            earlier.goal_proposal = {**earlier.goal_proposal, "status": "superseded"}
     for key, value in values.items():
         setattr(row, key, value)
     row.updated_at = utc_now()
     owned(session, Conversation, profile, row.conversation_id).updated_at = row.updated_at
     session.flush()
     return out(row)
+
+
+def confirm_goal(session, profile, identifier):
+    row = owned(session, CoachTurn, profile, identifier)
+    proposal = row.goal_proposal
+    if not proposal or row.status != "completed":
+        raise CoachConflict("Cet échange ne contient pas de proposition à valider.")
+    if proposal["status"] == "superseded":
+        raise CoachConflict("Le coach a reformulé cet objectif. Ouvre sa proposition la plus récente.")
+    if proposal["status"] == "pending":
+        goals.save(session, profile, goals.Save.model_validate(proposal["goal"]))
+        row.goal_proposal = {**proposal, "status": "accepted"}
+    return row.goal_proposal
 
 
 def recover(session):

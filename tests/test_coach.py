@@ -188,7 +188,7 @@ class CoachDataTests(unittest.TestCase):
         self.db.close()
         self.app = create_app(data_root=Path(self.tmp.name))
         self.db = self.app.state.database
-        self.assertEqual(self.db.schema, "0014")
+        self.assertEqual(self.db.schema, "0015")
         with self.db.transaction() as session:
             self.assertEqual(workouts.get_workout(session, "arnaud", self.workout["id"]), self.workout)
             self.assertEqual(store.conversations(session, "arnaud")["total"], 0)
@@ -216,6 +216,55 @@ class CoachDataTests(unittest.TestCase):
             self.assertEqual(client.post(url.replace("arnaud", "ophelie"), json=payload).status_code, 404)
             result = client.get(url.removesuffix("/messages")).json()
             self.assertEqual((result["total"], result["items"][0]["answer"]), (1, "Bonjour Arnaud"))
+
+    def test_goal_proposal_review_revision_and_confirmation_from_chat(self):
+        runtime = self.app.state.coach
+        runtime.connection = Connected()
+        draft = {"description": "Finir un 10 km fin mars 2027", "target_date": None,
+                 "milestone": "Atteindre 10 km en une sortie",
+                 "tracking": {"metric": "longest_distance_km", "target": 10, "period": "month"}}
+        contexts = []
+
+        async def transport(token, payload):
+            if payload["input"][-1].get("type") == "function_call_output" and payload["input"][-1]["call_id"] == "goal":
+                yield completed()  # La carte suffit, même sans texte du modèle.
+            else:
+                contexts.append(payload["input"][:])
+                yield completed([{"type": "function_call", "name": "propose_goal", "namespace": "fitness",
+                                  "arguments": json.dumps(draft), "call_id": "goal"}])
+
+        runtime.transport = capture_transport(transport)
+        base = "/api/profiles/arnaud"
+        chat = f"{base}/coach/conversations/{self.conversation}"
+
+        def propose(text):
+            result = self.client.post(chat + "/messages", json={"text": text, "request_id": uuid4().hex})
+            self.assertEqual(result.status_code, 200)
+            turn = self.client.get(chat).json()["items"][-1]
+            self.assertEqual((turn["status"], turn["goal_proposal"]["status"]), ("completed", "pending"))
+            return f"{base}/coach/messages/{turn['id']}/goal/confirm"
+
+        with self.client:
+            first = propose("Je veux finir un 10 km fin mars 2027.")
+            self.assertIsNone(self.client.get(base + "/goal").json())
+            draft["target_date"] = "2027-03-28"
+            second = propose("La course est le 28 mars.")
+            self.assertIn('longest_distance_km', json.dumps(contexts[-1]))
+            self.assertEqual(self.client.post(first, json={}).status_code, 409)
+            self.assertEqual(self.client.post(second.replace("arnaud", "ophelie"), json={}).status_code, 404)
+            for _ in range(2):
+                result = self.client.post(second, json={})
+                self.assertEqual((result.status_code, result.json()["status"]), (200, "accepted"))
+            saved = self.client.get(base + "/goal/progress").json()["goal"]
+            self.assertEqual((saved["target_date"], saved["revision"], saved["tracking"]["target"]), ("2027-03-28", 1, 10))
+            draft["tracking"]["target"] = 8
+            stale = propose("Prenons un premier jalon de 8 km.")
+            self.assertEqual(json.loads(contexts[-1][1]["content"])["active_training_goal"], saved)
+            updated = self.client.patch(base + "/goal", json={**saved, "description": "Courir régulièrement"}).json()
+            self.assertEqual(self.client.post(stale, json={}).status_code, 409)
+            self.assertEqual(self.client.post(second, json={}).status_code, 200)
+            self.assertEqual(self.client.get(base + "/goal").json(), updated)
+            self.assertEqual(self.client.get(chat).json()["items"][1]["goal_proposal"]["status"], "accepted")
 
     def test_long_message_reaches_the_model_and_remains_available_for_follow_up(self):
         runtime = self.app.state.coach

@@ -113,7 +113,7 @@ class InformedCoachTests(unittest.TestCase):
         turn = self.turn("Où j’en suis ?")
         context, _ = runtime.context("ophelie", turn)
         self.assertEqual(context["active_training_goal"],
-                         {**draft, "milestone": advice["milestone"], "target_date": None, "tracking": None})
+                         {**draft, "milestone": advice["milestone"], "target_date": None, "tracking": None, "revision": 1})
         self.assertIsNone(self.tool("get_profile", {}, profile="arnaud")["active_training_goal"])
 
     def test_invalid_coach_suggestion_never_persists(self):

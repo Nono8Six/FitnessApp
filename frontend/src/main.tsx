@@ -83,7 +83,7 @@ function App() {
             : route.name === 'report' ? <Report profile={profile.id} id={route.id} />
             : route.name === 'recordings' ? <Reports profile={profile.id} workoutId={route.workoutId} />
             : route.name === 'planning' ? <Planning profile={profile.id} week={route.week} day={route.day} report={route.report} view={route.view} month={route.month} />
-            : route.name === 'coach' ? <Coach profile={profile.id} target={route.target} conversationId={route.conversationId} createWorkout={route.createWorkout} progress={route.progress} />
+            : route.name === 'coach' ? <Coach profile={profile.id} target={route.target} conversationId={route.conversationId} createWorkout={route.createWorkout} goalAction={route.goalAction} />
             : <Today profile={profile.id} />}
         </Suspense>
       </ScreenBoundary>

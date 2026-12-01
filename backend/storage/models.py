@@ -142,6 +142,7 @@ class CoachTurn(Base):
     model: Mapped[str | None] = mapped_column(String(200))
     sources: Mapped[list] = mapped_column(JSON)
     proposals: Mapped[list] = mapped_column(JSON)
+    goal_proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     # Questions à choix affichées en cases ; la réponse arrive dans le message suivant.
     questions: Mapped[list] = mapped_column(JSON, server_default=text("'[]'"))
     usage: Mapped[dict] = mapped_column(JSON)

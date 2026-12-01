@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import store
 from . import workout_proposals, memory, insights, recommendations, constraints
 from ..storage.models import Workout, WorkoutSelection, WorkoutVersion
-from ..training import catalog, progress, workouts
+from ..training import catalog, goals, progress, workouts
 from ..training.profiles import ProfileNotFound, get_profile
 from ..training.workouts import Input
 
@@ -112,6 +112,7 @@ DEFINITIONS = {
     "read_message": (MessageDetail, "Lire le message utilisateur complet et la réponse par extraits paginés. Utiliser aussi pour un user_text_partial dans relevant_history ou read_conversation."),
     "search_memories": (Search, "Lire les faits et préférences sourcés du profil, dates, origine et statut. Les restrictions en attente ne sont pas des diagnostics."),
     "ask_questions": (Questions, "Afficher 1 à 3 questions à choix en cases interactives sous ta réponse ; l'utilisateur répond dans son prochain message. Une seule fois par réponse."),
+    "propose_goal": (goals.Proposal, "Présenter un objectif à valider dans la conversation. Inclure le repère observable et sa règle de suivi. target_date reste null sans date exacte. La proposition ne modifie pas le profil."),
     "preview_catalog": (catalog.CatalogCopy, "Construire une base de séance depuis un format FitnessApp, sans enregistrer. template_id : brisk-walk, walk-intervals, hill-plateau, hill-waves, steady-endurance, run-walk. target : durée en secondes OU kcal actives avec le poids du profil. Renvoie blocs, dose et estimations backend ; adapter ensuite à l’allure connue, valider et proposer."),
     "validate_workout": (workout_proposals.ProposalInput, "Valider un programme complet avant proposition : bornes, 5 min d’échauffement et de retour au calme, durée, objectif, niveau et min_active_kcal si demandé. Renvoie les erreurs précises et les prévisions Python. Corriger les erreurs avant de proposer."),
     "propose_workout": (workout_proposals.ProposalInput, "Proposer une séance structurée validée, jamais l'enregistrer. L'interface affiche Enregistrer, Modifier, Ignorer. Si workout_target est fourni par le contexte serveur, ajuster exactement cette version. Sinon target facultatif pour ajuster une version lue via get_workout. Pas de target pour une nouvelle séance."),
@@ -186,6 +187,8 @@ def execute(database, profile, name, arguments, *, user_text, simulation=False, 
                 return {'workout_proposal': proposal, 'saved': False, 'requires_user_confirmation': True}
         with database.transaction() as session:
             current = get_profile(session, profile)
+            if name == "propose_goal":
+                return {"goal_proposal": payload.model_dump(), "requires_user_confirmation": True}
             if name == "get_profile":
                 return profile_context(session, profile, simulation)
             mode = 'simulation' if simulation else 'reel'
@@ -226,7 +229,7 @@ def execute(database, profile, name, arguments, *, user_text, simulation=False, 
                      'user_text_partial': len(t['user_text']) > store.HISTORY_MESSAGE_EXCERPT,
                      "answer": memory.redacted(session, profile, t["answer"][:1500], at=t['created_at']), "answer_partial": len(t["answer"]) > 1500,
                      "workout_proposals": [workout_proposals.brief(p) for p in t["workout_proposals"]],
-                     "questions": t["questions"]} for t in result["items"]]
+                     "questions": t["questions"], "goal_proposal": t["goal_proposal"]} for t in result["items"]]
                 return result
             if name == "read_message":
                 row = store.owned(session, store.CoachTurn, profile, payload.turn_id)

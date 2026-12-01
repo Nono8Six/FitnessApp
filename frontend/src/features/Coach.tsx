@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, BookOpen, CalendarDays, ChevronRight, History, List, Maximize2, Square, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, BookOpen, CalendarDays, ChevronRight, History, List, Maximize2, Square, SquarePen, Target } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { CoachIcon, LibraryIcon } from '../components/Icons'
@@ -11,6 +11,7 @@ import { href } from '../lib/router'
 import { CoachMemory } from './CoachMemory'
 import { WorkoutProposalCard } from '../components/WorkoutProposal'
 import { CoachQuestions } from '../components/CoachQuestions'
+import { CoachGoalProposal } from '../components/CoachGoalProposal'
 
 const empty = <T,>(): PageData<T> => ({ items: [], total: 0, next_offset: null, partial: false })
 const date = (value: string) => new Date(value).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
@@ -50,7 +51,9 @@ function remember(key: string, value: string) { try { sessionStorage.setItem(key
 /** Clavier physique : Entrée envoie, Maj+Entrée va à la ligne. Au toucher, Entrée reste un retour à la ligne. */
 const finePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches
 
+const goalStarter = 'Aide-moi à définir mon objectif et à choisir comment suivre ma progression.'
 const SUGGESTIONS = [
+  { label: 'Définir mon objectif', draft: goalStarter, Icon: Target },
   { label: 'Préparer une séance', draft: 'Crée une séance : ', Icon: LibraryIcon },
   { label: 'Choisir mon effort du jour', draft: 'Que me conseilles-tu aujourd’hui ?', Icon: CalendarDays },
   { label: 'Retrouver le dernier conseil', draft: 'Qu’avais-tu conseillé la dernière fois ?', Icon: History },
@@ -61,10 +64,10 @@ function IconButton({ label, onClick, disabled, children, className }: { label: 
     className={cx('pressable grid size-11 shrink-0 place-items-center rounded-full bg-fill-3 text-label disabled:text-label-3', className)}>{children}</button>
 }
 
-export function Coach({ profile, target, conversationId, createWorkout, progress }: { profile: string; target?: WorkoutTarget; conversationId?: string; createWorkout?: boolean; progress?: boolean }) {
-  const draftKey = progress ? `fitness.coach.goal-draft.${profile}` : `fitness.coach.draft.${profile}`
+export function Coach({ profile, target, conversationId, createWorkout, goalAction }: { profile: string; target?: WorkoutTarget; conversationId?: string; createWorkout?: boolean; goalAction?: 'define' | 'progress' }) {
+  const draftKey = goalAction === 'define' ? `fitness.coach.define-draft.${profile}` : goalAction === 'progress' ? `fitness.coach.goal-draft.${profile}` : `fitness.coach.draft.${profile}`
   const [draft, setDraft] = useState(() => target ? 'Ajuste cette séance : ' : createWorkout ? 'Crée une séance : '
-    : stored(draftKey) || (progress ? 'Où j’en suis par rapport à mon objectif ?' : ''))
+    : stored(draftKey) || (goalAction === 'define' ? goalStarter : goalAction === 'progress' ? 'Où j’en suis par rapport à mon objectif ?' : ''))
   const [workoutTarget, setWorkoutTarget] = useState(target)
   const [conversations, setConversations] = useState<PageData<Conversation>>(empty)
   const [conversation, setConversation] = useState<string>('')
@@ -134,7 +137,7 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
     readConversations(profile).then(data => {
       if (!current) return
       setConversations(data)
-      if (target || createWorkout || progress) return
+      if (target || createWorkout || goalAction) return
       if (conversationId) {
         void open({ id: conversationId, title: 'Conversation de la séance', created_at: '', updated_at: '', archived_at: null })
         return
@@ -300,11 +303,11 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
           <div className="ml-auto h-12 w-2/3 rounded-[20px] bg-surface" /><div className="h-4 w-1/4 rounded bg-fill-4" /><div className="h-24 rounded-[14px] bg-fill-4" />
         </div>
           : turns.items.length === 0 ? <div className="py-3 desk:py-6">
-            <h2 className="text-title2">Nouvelle conversation</h2>
-
-            <Group className="mt-5 w-full max-w-[560px]">
+            <h2 className="text-title2">{goalAction === 'define' ? 'Mon objectif avec le coach' : 'Nouvelle conversation'}</h2>
+            {goalAction === 'define' ? <p className="mt-2 max-w-[480px] text-subhead text-label-2">Décris ce que tu aimerais accomplir, ou envoie le message ci-dessous pour en discuter.</p>
+            : <Group className="mt-5 w-full max-w-[560px]">
               {SUGGESTIONS.map(({ label, draft, Icon }) => <Row key={label} title={label} leading={<Tile><Icon size={18} /></Tile>} onClick={() => { changeDraft(draft); composer.current?.focus() }} />)}
-            </Group>
+            </Group>}
           </div> : <>
             {turns.next_offset !== null && <div className="mb-4 text-center"><Button variant="plain" size="md" onClick={async () => {
               try { const data = await readTurns(profile, conversation, turns.next_offset!); setTurns(old => ({ ...data, items: [...data.items, ...old.items] })) }
@@ -339,9 +342,12 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
               </div>}
               {turn.status === 'completed' && turn.error === 'tool_error' && <p className="mt-3 text-footnote text-orange" role="status">Une consultation a échoué : les données correspondantes n’ont pas pu être vérifiées.</p>}
               {turn.status === 'completed' && turn.error === 'memory_error' && <p className="mt-3 text-footnote text-orange" role="status">{turn.error_message}</p>}
-              {turn.status === 'completed' && turn.error === 'workout_invalid' && <p className="mt-3 text-subhead text-red" role="alert">{turn.error_message ?? 'La proposition reste invalide. Aucun programme correspondant n’a été enregistré.'}</p>}
+              {turn.status === 'completed' && (turn.error === 'workout_invalid' || turn.error === 'goal_invalid') && <p className="mt-3 text-subhead text-red" role="alert">{turn.error_message ?? 'Le coach doit reformuler sa proposition.'}</p>}
               {!!turn.questions?.length && <CoachQuestions key={`${turn.id}:${turn.status}`} questions={turn.questions} disabled={locked || blocked}
                 onSubmit={turn.status === 'completed' && turn.id === turns.items.at(-1)?.id ? text => void send(text) : undefined} />}
+              {turn.goal_proposal && <CoachGoalProposal profile={profile} turn={turn.id} proposal={turn.goal_proposal} disabled={locked || reading}
+                changed={proposal => setTurns(old => ({ ...old, items: old.items.map(item => item.id === turn.id ? { ...item, goal_proposal: proposal } : item) }))}
+                discuss={() => { if (!draft.trim()) changeDraft('J’aimerais ajuster cet objectif : '); composer.current?.focus() }} />}
               {turn.workout_proposals.map(value => <WorkoutProposalCard key={value.id} profile={profile} value={value} changed={() => {
                 void readTurns(profile, turn.conversation_id).then(data => { if (mounted.current) setTurns(data) }).catch(e => { if (mounted.current) setError(errorMessage(e)) })
               }} />)}

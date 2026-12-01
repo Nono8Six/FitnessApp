@@ -12,7 +12,7 @@ from ..coach import store, workout_proposals
 from ..training import workouts
 from ..coach.inference import ERRORS
 from ..storage.models import CoachMemory, CoachTurn
-from ..training.profiles import ProfileNotFound
+from ..training.profiles import ProfileConflict, ProfileNotFound
 
 router = APIRouter(prefix="/api/profiles/{profile_id}/coach")
 logger = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ def transaction(request, write=False):
         raise HTTPException(404, 'Séance introuvable dans ce profil') from None
     except workouts.WorkoutConflict as exc:
         raise HTTPException(409, str(exc)) from None
+    except ProfileConflict:
+        raise HTTPException(409, "Ton objectif a changé depuis cette proposition. Demande au coach de la mettre à jour.") from None
     except store.CoachConflict as exc:
         raise HTTPException(409, str(exc)) from None
     except SQLAlchemyError:
@@ -103,6 +105,12 @@ def accept_proposal(profile_id: str, proposal_id: str, payload: workout_proposal
 def ignore_proposal(profile_id: str, proposal_id: str, request: Request):
     with transaction(request, True) as session:
         return workout_proposals.ignore(session, profile_id, proposal_id)
+
+
+@router.post("/messages/{turn_id}/goal/confirm")
+def confirm_goal(profile_id: str, turn_id: str, request: Request):
+    with transaction(request, True) as session:
+        return store.confirm_goal(session, profile_id, turn_id)
 
 
 @router.post("/messages/{turn_id}/stop")

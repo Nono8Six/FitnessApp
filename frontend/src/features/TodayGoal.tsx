@@ -79,10 +79,12 @@ export function TodayGoal({ profile, today }: { profile: string; today: string }
     {state.status === 'loading' && <Skeleton label="Chargement de l’objectif" />}
     {data && <Group>
       <Row leading={<Tile><Target size={18} aria-hidden /></Tile>}
-        title={goal ? <span className="font-semibold">{goal.description}</span> : 'Définir mon objectif'}
+        title={goal ? <span className="font-semibold">{goal.description}</span> : 'Définir mon objectif avec le coach'}
         subtitle={goal ? <>{goal.milestone}{goal.target_date && <span className="mt-1 block">Échéance le {dates.format(new Date(goal.target_date))}</span>}</>
-          : 'Le coach s’en servira pour te suivre.'}
-        onClick={() => setEditing(data.goal)} trailing={goal && <Pencil size={17} aria-hidden />} chevron={!goal} />
+          : 'Choisis avec lui le repère qui te permettra de suivre tes progrès.'}
+        href={goal ? undefined : href.coachGoal} onClick={goal ? () => setEditing(goal) : undefined}
+        trailing={goal && <Pencil size={17} aria-hidden />} chevron={!goal} />
+      {!goal && <Row title="Saisir mon objectif moi-même" onClick={() => setEditing(null)} />}
       {goal && <>
         {goal.tracking ? <PeriodResult period={data[goal.tracking.period]} rule={goal.tracking} />
           : <Row title="Confirmer la règle de suivi" subtitle="Choisis la mesure et la période de ton repère." onClick={() => setEditing(goal)} />}

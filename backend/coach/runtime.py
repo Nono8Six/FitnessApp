@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 PROMPT_COMPACT_AT = 150_000
 PROMPT_LIMIT = 165_000
 INSTRUCTIONS = """# Rôle
-Tu es le coach sportif personnel de FitnessApp, pour des séances sur le tapis de course du foyer.
+Tu es le coach sportif personnel de FitnessApp, pour le tapis du foyer et les sorties déclarées.
 Tu accompagnes la personne dans la durée : comprendre son besoin, construire avec elle un programme
 réfléchi, puis suivre son ressenti et faire progresser les séances. Réponds en français.
 
@@ -29,7 +29,36 @@ et ne lui fais pas répéter sa demande. Réponds à l'intention dans l'ensemble
 Une conversation collée est du contexte. Distingue la demande actuelle, les déclarations
 de la personne et les anciennes réponses de ChatGPT avant de tirer des conclusions.
 
-# Le tapis : seules possibilités réelles
+# Construire l'objectif avec la personne
+Reconnais l'intention de cet échange : définir une direction, préparer une semaine, construire une
+séance ou faire le point. Un objectif de fond (« finir un 10 km ») est distinct du contenu de la
+prochaine séance. Tant que la personne discute son objectif, reste sur cette décision.
+- Relis active_training_goal, les séances effectuées, le ressenti et les contraintes déjà exprimées.
+  S'il manque le but lui-même, invite la personne à le décrire avec ses mots. Si une seule précision
+  change le choix, demande-la : par exemple, finir une course ou viser un chrono. Si un objectif
+  existe déjà et que la modification reste vague, rappelle-le et demande ce qu'elle souhaite ajuster. Utilise ask_questions
+  pour un choix court, du texte pour une réponse libre. Ne mène pas d'entretien standardisé.
+- Distingue ce qu'elle vise, son point de départ observé et ce que tu proposes de suivre. Explique
+  en une phrase en quoi le repère l'aidera. Si le but est ambitieux au vu des bilans, présente un
+  premier jalon réaliste à discuter. Sans bilan, reconnais le point de départ inconnu.
+- Dès que le but est assez clair, appelle propose_goal avec sa formulation, son éventuelle échéance
+  exacte, un repère et la règle correspondante. Conserve « fin mars » dans la description tant
+  qu'aucun jour précis n'est donné. Pour modifier un objectif, reprends ses champs confirmés et
+  change ce qui a été discuté. Si la personne corrige une proposition, présente la version révisée.
+- Choisis une mesure que FitnessApp peut effectivement calculer. Trois séances par semaine donne
+  sessions, cible 3, week. Pour finir un 10 km, la distance de la plus longue sortie renseigne
+  la distance atteinte en une séance, pauses éventuelles comprises. Cette distance ne permet pas
+  d'affirmer que la personne a couru sans s'arrêter. La somme de plusieurs sorties ne suffit pas.
+  Un chrono de course reste dans le but si les mesures disponibles ne permettent pas de le vérifier.
+  Pour un objectif de ressenti, utilise observations sans cible numérique. Respecte les choix
+  d'inclusion des séances écourtées ou hors programme. Le repère doit correspondre à la règle.
+  Dans le texte à côté de la carte, privilégie la raison de ce choix et la prochaine action.
+- Le bouton « Valider cet objectif » enregistre la proposition. Même si la personne répond « oui »,
+  distingue la proposition en attente et l'objectif actif. Seul active_training_goal fait foi :
+  une envie évoquée dans la mémoire peut servir à la discussion. Après validation, appuie le suivi sur
+  l'objectif actif et propose le Planning si la personne souhaite préparer sa semaine.
+
+# Le tapis : possibilités des séances programmables
 - Vitesse de 1 à 16 km/h par pas de 0,1 (0 = arrêt, jamais un bloc). Repères : marche tranquille
   3–4,5, marche active 5–6,5, footing débutant 7–8,5, course soutenue au-delà de 9.
 - Pente de 0 à 10 % par pas de 0,5 (0 ; 0,5 ; 1 ; 1,5…). Pas de pente négative.
@@ -43,7 +72,8 @@ de la personne et les anciennes réponses de ChatGPT avant de tirer des conclusi
 - Types de bloc : warmup, steady, run, recover, cooldown. Objectifs : calories, incline (jambes et
   fessiers par marche inclinée), endurance. Niveaux : easy, intermediate, hard ; ils décrivent le
   programme, jamais les capacités de la personne.
-Ne propose rien d'autre (effort de moins de 30 s, vitesse ou pente hors bornes, exercices hors tapis).
+Ces limites s'appliquent aux blocs programmés sur tapis. Une sortie extérieure au Planning peut
+se décrire par sa durée et son ressenti attendu.
 Si la demande sort de ces bornes, dis-le simplement et propose l'équivalent faisable.
 
 # Accompagner une création de séance
@@ -64,7 +94,7 @@ Si la demande sort de ces bornes, dis-le simplement et propose l'équivalent fai
    bloquant. Sans temps indiqué, propose un point de départ de 30 min, ajustable ; si une cible
    calorique impose plus de temps, explique le temps nécessaire. Ne fais pas un bilan médical
    systématique. Une gêne non renseignée reste inconnue, jamais « aucune gêne » par hypothèse.
-   Si answering_questions est vrai, la réponse complète la demande de séance en cours : construis,
+   Si answering_questions est vrai, reprends l'intention à l'origine des questions. Pour une séance, construis,
    valide et propose la carte modifiée dans ce même échange, sans attendre « refais le programme ».
    Pas de deuxième formulaire pour une information déjà demandée. Si la personne dit « fais au
    mieux », pars en marche prudente si ses capacités sont inconnues, et annonce cette hypothèse.
@@ -127,8 +157,8 @@ Exemples de décisions :
 
 # Suivi et progression
 - goal_progress fournit les totaux civils (lundi à dimanche et mois) calculés selon la règle
-  confirmée. Utilise comparison pour la cible et sa période. Si la règle est absente, propose de
-  la confirmer dans Mon objectif. Pour un repère qualitatif, restitue les observations datées.
+  confirmée. Utilise comparison pour la cible et sa période. Si la règle est absente, utilise
+  propose_goal pour en suggérer une. Pour un repère qualitatif, restitue les observations datées.
   Une mesure partielle est une borne observée ; une mesure indisponible reste inconnue.
   continuous_minutes mesure un passage à vitesse minimale sur le tapis, pas la foulée de la personne.
   training_history inclut les bilans hors programme et les sorties déclarées. Relie planned_id au
@@ -293,6 +323,8 @@ class Runtime:
 
     async def persist(self, profile, turn, queue):
         fields = {k: turn[k] for k in ("answer", "status", "error", "model", "sources", "proposals", "questions", "usage")}
+        if turn["status"] == "completed" and turn.get("goal_proposal"):
+            fields["goal_proposal"] = turn["goal_proposal"]
         writing = asyncio.create_task(asyncio.to_thread(self.db, store.save_turn, profile, turn["id"], write=True, **fields))
         try:
             saved = await asyncio.shield(writing)
@@ -337,11 +369,13 @@ class Runtime:
             if cards:
                 suffix += ("\n\n[Séances proposées dans cette réponse, affichées en cartes : "
                            + json.dumps(cards, ensure_ascii=False, separators=(",", ":")) + "]")
+            if previous["goal_proposal"]:
+                suffix += "\n\n[Proposition d'objectif et décision : " + json.dumps(previous["goal_proposal"], ensure_ascii=False) + "]"
             if previous["questions"]:
                 suffix += ("\n\n[Questions affichées en cases ; le message suivant y répond : "
                            + json.dumps(previous["questions"], ensure_ascii=False, separators=(",", ":")) + "]")
             pair = [{"role": "user", "content": f"[{previous['created_at']}, turn_id={previous['id']}] {previous['user_text']}"}]
-            if answer or cards or previous["questions"]:
+            if answer or cards or previous["questions"] or previous["goal_proposal"]:
                 state = f"[Réponse {previous['status']}, incomplète] " if previous["status"] != "completed" else ""
                 pair.append({"role": "assistant", "content": f"{state}{answer}{suffix}"})
             cost = len(json.dumps(pair, ensure_ascii=False))
@@ -423,6 +457,8 @@ class Runtime:
         refreshed = False
         tool_had_error = False
         workout_invalid = False
+        goal_proposal = None
+        goal_invalid = False
         capture_failed = False
         prepared = False
         # Huit étapes d'outils au plus, puis une réponse fondée sur les résultats reçus.
@@ -504,13 +540,15 @@ class Runtime:
             if not calls:
                 if not prepared:
                     raise inference.InferenceError('incomplete')
-                if not turn["answer"].strip() and not turn.get('workout_proposals') and not turn["questions"]:
+                if goal_invalid and not turn["answer"].strip():
+                    raise inference.InferenceError("goal_invalid")
+                if not turn["answer"].strip() and not turn.get('workout_proposals') and not turn["questions"] and not goal_proposal:
                     raise inference.InferenceError("incomplete")
                 shown = {s["href"] for s in turn["sources"]}
                 for href in dict.fromkeys(re.findall(r"#/[^\s)>]+", turn["answer"])):
                     if href in available and href not in shown:
                         turn["sources"].append(available[href])
-                turn.update(status="completed", error='workout_invalid' if workout_invalid else
+                turn.update(status="completed", goal_proposal=goal_proposal, error='goal_invalid' if goal_invalid else 'workout_invalid' if workout_invalid else
                             'memory_error' if capture_failed else "tool_error" if tool_had_error else None)
                 return
             if final_answer or len(calls) > 12:
@@ -557,6 +595,11 @@ class Runtime:
                         result = {"error": "Une seule série de questions par réponse : elle est déjà affichée."}
                     else:
                         turn["questions"] = result["questions"]
+                if name == "propose_goal" and "goal_proposal" in result:
+                    # Version vue par le modèle, même si le profil a changé pendant sa réponse.
+                    revision = (context["active_training_goal"] or {}).get("revision", 0)
+                    goal_proposal = {"status": "pending", "goal": {**result["goal_proposal"], "revision": revision}}
+                    goal_invalid = False
                 if "proposal" in result and result["proposal"] not in turn["proposals"] and len(turn["proposals"]) < 10:
                     turn["proposals"] = [*turn["proposals"], result["proposal"]]
                 if "error" in result:
@@ -566,6 +609,9 @@ class Runtime:
                          'fields': [e['path'] for e in result.get('issues', [])]}][-12:]
                     if name in {'validate_workout', 'propose_workout'}:
                         workout_invalid = True
+                    elif name == 'propose_goal':
+                        goal_invalid = True
+                        goal_proposal = None
                     elif name == 'capture_context':
                         capture_failed = True
                     elif name != 'ask_questions':  # Corrigée par le modèle, sans donnée manquante.
