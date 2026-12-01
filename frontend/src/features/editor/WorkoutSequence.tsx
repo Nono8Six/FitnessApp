@@ -9,7 +9,8 @@ import type { ValidationIssue } from '../../lib/api'
 import { isHard, KIND_LABEL, type Preview, type Step } from '../../lib/workouts'
 import { BlockFields } from './BlockFields'
 import { SequenceOrder } from './SequenceOrder'
-import { cycleEntry, initialStep, isCycle, readEntry, seconds, segments, stepEntry, toFields, toItem, type CycleEntry, type Entry, type StepEntry } from './sequence'
+import { DropBand, MoveHandle, MoveSheet, SequenceDrag } from './SequenceDrag'
+import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, reservedSegments, seconds, segments, stepEntry, toFields, toItem, tours, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
 
 type Phase = Step['kind'] | 'repeat'
 const icons = { warmup: Sunrise, run: Activity, steady: Waves, recover: Footprints, cooldown: Flag, repeat: Repeat2 }
@@ -20,8 +21,6 @@ const time = (sec: number) => Number.isFinite(sec) && sec >= 0 ? clock(sec) : '�
 const target = (n: number) => Number.isFinite(n) ? dec1(n) : '—'
 const isStep = (e: Entry): e is StepEntry => !isCycle(e)
 const count = (n: number) => Number.isInteger(n) && n > 0 ? n : '—'
-const tours = (cycle?: CycleEntry) => cycle && Number.isInteger(cycle.repeat) && cycle.repeat > 0 ? cycle.repeat : 1
-const reservedSegments = (entry: Entry) => isCycle(entry) ? tours(entry) * entry.steps.length : 1
 
 type Panel = { type: 'add'; parent: number | null; index: number } | { type: 'edit' | 'group'; parent: number | null; key: number } | { type: 'order'; parent: number | null }
 
@@ -39,11 +38,12 @@ function Palette({ cycle, available, onPick }: { cycle: boolean; available: numb
   })}</div>
 }
 
-function SequenceLine({ entry, position, issue, onEdit, menu }: {
-  entry: Entry; position: string; issue: boolean; onEdit: () => void; menu: React.ReactNode
+function SequenceLine({ entry, position, issue, onEdit, menu, handle, children }: {
+  entry: Entry; position: string; issue: boolean; onEdit: () => void; menu: React.ReactNode; handle: React.ReactNode; children?: React.ReactNode
 }) {
   const cycle = isCycle(entry)
   return <div className="sequence-line">
+    {handle}
     <button id={'edit-block-' + entry.key} type="button" className="sequence-open" onClick={onEdit} aria-label={`Modifier ${position} · ${label(entry)}`} aria-describedby={`summary-block-${entry.key} duration-block-${entry.key}`}>
       <PhaseIcon phase={cycle ? 'repeat' : entry.step.kind} />
       <span className="min-w-0 flex-1">
@@ -53,6 +53,7 @@ function SequenceLine({ entry, position, issue, onEdit, menu }: {
       <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
     </button>
     {menu}
+    {children}
   </div>
 }
 
@@ -62,6 +63,9 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
   const [panel, setPanel] = useState<Panel | null>(null)
   const [groupEnd, setGroupEnd] = useState(0)
   const [removed, setRemoved] = useState<{ parent: number | null; index: number; entry: Entry } | null>(null)
+  const [moved, setMoved] = useState<{ previous: Entry[]; message: string } | null>(null)
+  const [moveError, setMoveError] = useState('')
+  const [choosing, setChoosing] = useState<Entry>()
   const [announcement, setAnnouncement] = useState('')
   const focusKey = useRef<number | null>(null)
   const owner = (key?: number | null) => entries.find((e): e is CycleEntry => e.key === key && isCycle(e))
@@ -78,6 +82,18 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     else if (next.every(isStep)) onChange(entries.map(e => e.key === container.key ? { ...container, steps: next } : e))
     else throw new Error('Une répétition peut uniquement contenir des étapes simples.')
     setRemoved(null)
+    setMoved(null)
+    setMoveError('')
+  }
+  const move = (key: number, to: Place) => {
+    const result = moveEntry(entries, key, to)
+    if (result.error) { setMoveError(result.error); return }
+    if (result.entries === entries) return
+    const emptied = entries.some(e => isCycle(e) && !result.entries.some(next => next.key === e.key))
+    const message = emptied ? 'Bloc déplacé · répétition vide retirée' : 'Bloc déplacé'
+    setList(result.entries)
+    setMoved({ previous: entries, message })
+    setAnnouncement(message)
   }
   const close = () => {
     setPanel(null)
@@ -101,6 +117,8 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const edit = () => { focusKey.current = e.key; setPanel({ type: 'edit', key: e.key, parent: parentKey }) }
     const addAfter = () => setPanel({ type: 'add', parent: parentKey, index: i + 1 })
     return <SequenceLine entry={e} position={position} issue={hasIssue(path(i, container))} onEdit={edit}
+      handle={<MoveHandle entry={e} position={position} number={container ? undefined : i + 1} disabled={!container && entries.length === 1}
+        onChoose={() => setChoosing(e)} />}
       menu={<Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={19} />} items={[
         { label: 'Insérer avant', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => setPanel({ type: 'add', parent: parentKey, index: i }) },
         { label: 'Insérer après', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: addAfter },
@@ -122,7 +140,11 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
           setRemoved({ parent: parentKey, index: i, entry: e })
           setAnnouncement(`Bloc retiré · ${label(e)}.`)
         } },
-      ]} />} />
+      ]} />}>
+      {container && <><DropBand id={e.key + '-before'} half="top" level="step" place={{ parent: parentKey, index: i }} />
+        <DropBand id={e.key + '-after'} half="bottom" level="step" place={{ parent: parentKey, index: i + 1 }} /></>}
+      {isCycle(e) && <DropBand id={e.key + '-inside-first'} half="bottom" level="step" place={{ parent: e.key, index: 0 }} />}
+    </SequenceLine>
   }
   const groupOptions: StepEntry[] = []
   if (panel?.type === 'group') {
@@ -145,19 +167,26 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     </div>}
     {!entries.length ? <><p className="mb-3 text-subhead text-label-2">Choisissez le premier bloc.</p><Palette cycle={false} available={120} onPick={phase => insert(phase, 0)} /></>
       : <>
-        <ol className="sequence-track">{entries.map((e, i) => <li key={e.key} className="sequence-node">
-          <span className="sequence-number num" aria-hidden>{String(i + 1).padStart(2, '0')}</span>
+        <SequenceDrag entries={entries} onMove={move}><ol className="sequence-track">{entries.map((e, i) => <li key={e.key} className="sequence-node">
+          <DropBand id={e.key + '-root-before'} half="top" level="root" place={{ parent: null, index: i }} />
+          <DropBand id={e.key + '-root-after'} half="bottom" level="root" place={{ parent: null, index: i + 1 }} />
           <div className={cx('sequence-block', isCycle(e) && 'sequence-cycle')}>
             {renderLine(e, i)}
             {isCycle(e) && <div className="sequence-cycle-body">
               <ol>{e.steps.map((s, j) => <li key={s.key}>{renderLine(s, j, e)}</li>)}</ol>
-              <div className="cycle-tools">{addButton(e)}{orderButton(e)}</div>
+              <div className="cycle-tools">{addButton(e)}{orderButton(e)}
+                <DropBand id={e.key + '-inside-last'} half="top" level="step" place={{ parent: e.key, index: e.steps.length }} />
+              </div>
             </div>}
           </div>
-        </li>)}</ol>
+        </li>)}</ol></SequenceDrag>
         {entries.length > 3 && <div className="sequence-tail">{addButton()}</div>}
       </>}
     {remaining === 0 && <p className="mt-2 text-footnote text-label-2">120 segments maximum, répétitions comprises.</p>}
+    {moveError && <p role="alert" className="mt-2 text-footnote text-red">{moveError}</p>}
+    {moved && <div className="sequence-undo"><span>{moved.message}</span><button type="button" onClick={() => {
+      setList(moved.previous); setAnnouncement('Déplacement annulé.')
+    }}><Undo2 size={15} />Annuler</button></div>}
     {removed && <div className="sequence-undo"><span>Bloc retiré · {label(removed.entry)}</span><button type="button" onClick={() => {
       const container = owner(removed.parent)
       const siblings = container?.steps ?? entries
@@ -165,6 +194,10 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
       setAnnouncement('Bloc rétabli.')
     }}><Undo2 size={15} />Annuler</button></div>}
     <span role="status" className="sr-only">{announcement}</span>
+    {choosing && <MoveSheet entries={entries} entry={choosing} onMove={move} onClose={() => {
+      setChoosing(undefined)
+      requestAnimationFrame(() => document.getElementById('edit-block-' + choosing.key)?.focus())
+    }} />}
     {panel && <Sheet key={panel.type} open onClose={close}
       title={panel.type === 'add' ? parent ? 'Ajouter au cycle' : 'Ajouter un bloc'
         : panel.type === 'order' ? parent ? 'Ordre du cycle' : 'Ordre de la séance'

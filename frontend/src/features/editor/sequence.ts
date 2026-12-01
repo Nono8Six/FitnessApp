@@ -33,6 +33,46 @@ export function toFields(e: Entry): TextFields {
 
 export const segments = (e: Entry) => isCycle(e) ? e.repeat * e.steps.length : 1
 export const seconds = (e: Entry) => isCycle(e) ? e.repeat * e.steps.reduce((sum, s) => sum + s.step.sec, 0) : e.step.sec
+export const tours = (cycle?: CycleEntry) => cycle && Number.isInteger(cycle.repeat) && cycle.repeat > 0 ? cycle.repeat : 1
+export const reservedSegments = (entry: Entry) => isCycle(entry) ? tours(entry) * entry.steps.length : 1
+
+// L’index désigne un intervalle dans la liste telle qu’elle apparaît avant le dépôt.
+export type Place = { parent: number | null; index: number }
+export function moveEntry(entries: Entry[], key: number, to: Place): { entries: Entry[]; error?: string } {
+  const cycles = entries.filter(isCycle)
+  const source = cycles.find(c => c.steps.some(s => s.key === key))
+  const target = cycles.find(c => c.key === to.parent)
+  const original = source?.steps ?? entries
+  const from = original.findIndex(e => e.key === key)
+  const entry = original[from]
+  const destination = target?.steps ?? entries
+  if (!entry || (to.parent !== null && !target) || !Number.isInteger(to.index) || to.index < 0 || to.index > destination.length) {
+    return { entries, error: 'Cette position n’est plus disponible.' }
+  }
+  if (target && isCycle(entry)) return { entries, error: 'Une répétition se déplace dans la séance.' }
+  const growth = tours(target) - tours(source)
+  if (growth > 0 && entries.reduce((sum, e) => sum + reservedSegments(e), 0) + growth > 120) {
+    return { entries, error: 'Ce déplacement dépasserait 120 segments.' }
+  }
+  const sameList = source === target
+  if (sameList && (to.index === from || to.index === from + 1)) return { entries }
+
+  // Insérer et retirer à partir des indices d’origine évite les décalages, même
+  // lorsque sortir la dernière étape fait disparaître son cycle.
+  function relocate<T extends Entry>(siblings: T[], parent: number | null, moving: T): T[] {
+    const next = [...siblings]
+    if (parent === (source?.key ?? null)) next.splice(from, 1)
+    if (parent === to.parent) next.splice(to.index - (sameList && from < to.index ? 1 : 0), 0, moving)
+    return next
+  }
+  const root = relocate(entries, null, entry)
+  if (isCycle(entry)) return { entries: root }
+  return { entries: root.flatMap(e => {
+    if (!isCycle(e) || (e !== source && e !== target)) return [e]
+    const steps = relocate(e.steps, e.key, entry)
+    return steps.length ? [{ ...e, steps }] : []
+  }) }
+}
 
 export function initialStep(kind: Step['kind']): Step {
   const recover = kind === 'recover'
