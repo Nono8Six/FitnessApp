@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Minus, Plus } from 'lucide-react'
+import { ChevronDown, ChevronsUpDown, Minus, Plus } from 'lucide-react'
 import { useId, useRef, type ComponentProps, type ReactNode } from 'react'
 import { Menu } from '../../components/Menu'
 import { Group } from '../../components/ui'
@@ -6,17 +6,20 @@ import { clock } from '../../lib/format'
 import { KIND_LABEL, type Step } from '../../lib/workouts'
 import { fieldText, isCycle, repeatError, seconds, withRepeat, type Entry } from './sequence'
 
-export function MenuRow<T extends string>({ title, label, value, options, empty, onChange }: {
-  title: string; label: string; value: T | null; options: Record<T, string>; empty?: string; onChange: (value: T | null) => void
+export function MenuRow<T extends string>({ title, label, value, options, empty, field, onChange }: {
+  title: string; label: string; value: T | null; options: Record<T, string>; empty?: string; field?: boolean; onChange: (value: T | null) => void
 }) {
   const entries = Object.entries(options) as [T, string][]
+  const display = value ? options[value] : empty
+  const items = [...(empty === undefined ? [] : [{ label: empty, checked: value === null, onSelect: () => onChange(null) }, 'separator' as const]),
+    ...entries.map(([key, text]) => ({ label: text, checked: value === key, onSelect: () => onChange(key) }))]
+  if (field) return <Menu label={`${label} : ${display}`} items={items} align="start" className="editor-meta-field"
+    button={<><span><small>{title}</small><strong>{display}</strong></span><ChevronDown size={16} aria-hidden /></>} />
   return <div className="g-row pl-4">
     <div className="row-sep flex min-h-11 items-center gap-3 pr-2">
       <span className="min-w-0 flex-1 text-body">{title}</span>
-      <Menu label={`${label} : ${value ? options[value] : empty}`} className="pressable -my-px flex h-11 min-w-0 items-center gap-1 rounded-[8px] px-2 text-body text-label-2 disabled:text-label-3"
-        button={<><span className="truncate">{value ? options[value] : empty}</span><ChevronsUpDown size={15} className="shrink-0" /></>}
-        items={[...(empty === undefined ? [] : [{ label: empty, checked: value === null, onSelect: () => onChange(null) }, 'separator' as const]),
-          ...entries.map(([key, text]) => ({ label: text, checked: value === key, onSelect: () => onChange(key) }))]} />
+      <Menu label={`${label} : ${display}`} className="pressable -my-px flex h-11 min-w-0 items-center gap-1 rounded-[8px] px-2 text-body text-label-2 disabled:text-label-3"
+        button={<><span className="truncate">{display}</span><ChevronsUpDown size={15} className="shrink-0" /></>} items={items} />
     </div>
   </div>
 }
@@ -56,12 +59,13 @@ function NumericControl({ label, unit, value, raw, increment, min, max, error, o
   const errorId = useId()
   return <div className="block-parameter">
     <label className="min-w-0 flex-1 text-subhead font-semibold" htmlFor={errorId + '-input'}>{label}</label>
-    <div className="block-parameter-value">
-      <EditorNumberInput id={errorId + '-input'} aria-label={`${label} (${unit})`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
-        integer={unit === 'fois'} value={value} raw={raw} onValueChange={onChange} />
-      <span>{unit}</span>
-    </div>
-    <NumberNudges label={label} value={value} min={min} max={max} increment={increment} onChange={onChange} />
+    <NumberNudges label={label} value={value} min={min} max={max} increment={increment} onChange={onChange}>
+      <div className="block-parameter-value">
+        <EditorNumberInput id={errorId + '-input'} aria-label={`${label} (${unit})`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
+          integer={unit === 'fois'} value={value} raw={raw} onValueChange={onChange} />
+        <span>{unit}</span>
+      </div>
+    </NumberNudges>
     {error && <p id={errorId} className="w-full text-footnote text-red">{error}</p>}
   </div>
 }

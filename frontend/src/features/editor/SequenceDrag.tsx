@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection } from '@dnd-kit/core'
-import { GripHorizontal } from 'lucide-react'
+import { GripHorizontal, GripVertical } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button, Sheet } from '../../components/ui'
 import { KIND_LABEL } from '../../lib/workouts'
@@ -24,13 +24,13 @@ export function DropBand({ id, place, half, level }: { id: string; place: Place;
   return <span aria-hidden ref={setNodeRef} className={`sequence-drop-band drop-${half} drop-${level}`} data-over={isOver || undefined} />
 }
 
-export function MoveHandle({ entry, position, disabled, onChoose }: {
-  entry: Entry; position: string; disabled?: boolean; onChoose: () => void
+export function MoveHandle({ entry, position, disabled, onChoose, children }: {
+  entry: Entry; position: string; disabled?: boolean; onChoose: () => void; children: ReactNode
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: entry.key, disabled, attributes: { roleDescription: 'poignée de déplacement' }, data: { cycle: isCycle(entry), entry } })
   return <button type="button" ref={setNodeRef} {...attributes} {...listeners} disabled={disabled}
-    aria-label={`Déplacer ${position} · ${name(entry)}`} onClick={onChoose} className="timeline-grip" data-dragging={isDragging || undefined}>
-    <GripHorizontal size={17} aria-hidden />
+    aria-label={`Déplacer ${position} · ${name(entry)}`} title={`Déplacer ${name(entry).toLowerCase()}`} onClick={onChoose} className="timeline-grip" data-dragging={isDragging || undefined}>
+    <GripVertical size={12} aria-hidden />{children}
   </button>
 }
 

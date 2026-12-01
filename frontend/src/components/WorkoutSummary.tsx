@@ -28,9 +28,7 @@ export function WeightLink({ className }: { className?: string }) {
 export function WorkoutSummary({ data, editing = false, compact = false, segments }: { data: Preview; editing?: boolean; compact?: boolean; segments?: WorkoutInput }) {
   const energy = data.summary.energy
   const [view, setView] = useState<'chart' | 'blocks'>('chart')
-  return <>
-    <StatGrid stats={workoutStats(data.summary)} compact={compact} />
-    {energy.weight_kg === null ? editing
+  const estimation = energy.weight_kg === null ? editing
       ? <p className="mt-2 px-4 text-footnote text-label-2">Pour les calories, renseignez votre poids dans Réglages après avoir enregistré la séance.</p>
       : <WeightLink className="mt-3" />
       : <Disclosure title="Comprendre l’estimation" className="mt-3">
@@ -43,12 +41,18 @@ export function WorkoutSummary({ data, editing = false, compact = false, segment
         {energy.movement_ambiguous && <p className="px-4 pt-2 text-footnote text-orange">L’allure seule ne permet pas de distinguer marche et course. {energy.active_kcal_low != null && energy.active_kcal_high != null && <>Les deux hypothèses donnent environ {Math.round(energy.active_kcal_low)} à {Math.round(energy.active_kcal_high)} kcal actives ; cette plage ne garantit pas votre dépense.</>}</p>}
         {energy.outside_range && <p className="mx-4 mt-1 rounded-[10px] bg-orange/15 px-3 py-2 text-footnote text-orange">Vitesses hors plage fiable (marche 3–6, course dès 8 km/h) : estimation moins sûre.</p>}
         <p className="px-4 pt-2 pb-3 text-footnote text-label-2">Prévision, pas une mesure.{!editing && <> <a href={href.settings} className="text-accent">Modifier mon poids</a></>}</p>
-      </Disclosure>}
+      </Disclosure>
+  const metrics = <StatGrid stats={workoutStats(data.summary)} compact={compact} />
+  const chart = <div className={editing ? 'editor-plot' : 'group-bg mt-4 min-w-0 rounded-[18px] bg-surface px-3 py-2 desk:p-5'}>
+    <ProgrammeChart blocks={data.blocks} />
+  </div>
+  if (editing) return <><div className="editor-forecast">{metrics}{chart}</div>{estimation}</>
+  return <>
+    {metrics}
+    {estimation}
     {segments && <Segmented className="mt-5" label="Détail du programme" value={view} onChange={setView}
       options={[{ value: 'chart', label: 'Graphique' }, { value: 'blocks', label: `Segments (${data.blocks.length})` }]} />}
-    {segments && view === 'blocks' ? <WorkoutBlocks data={segments} className="mt-3" /> : <div className="group-bg mt-4 min-w-0 rounded-[18px] bg-surface px-3 py-2 desk:p-5">
-      <ProgrammeChart blocks={data.blocks} />
-    </div>}
+    {segments && view === 'blocks' ? <WorkoutBlocks data={segments} className="mt-3" /> : chart}
   </>
 }
 

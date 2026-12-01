@@ -2,13 +2,12 @@ import { Activity, ChevronRight, Copy, Ellipsis, Flag, Footprints, ListPlus, Plu
 import { useRef, useState, useSyncExternalStore } from 'react'
 import { Menu } from '../../components/Menu'
 import { Button, cx, Sheet } from '../../components/ui'
-import { ProgrammeMini } from '../../components/charts'
 import { clock, dec1 } from '../../lib/format'
 import type { ValidationIssue } from '../../lib/api'
-import { isHard, KIND_LABEL, type Preview, type Step } from '../../lib/workouts'
+import { isHard, KIND_LABEL, type Step } from '../../lib/workouts'
 import { BlockFields, EditorNumberInput, NumberNudges } from './BlockFields'
 import { DropBand, MoveHandle, MoveSheet, SequenceDrag } from './SequenceDrag'
-import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, repeatError, reservedSegments, seconds, segments, stepEntry, toFields, toItem, tours, withRepeat, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
+import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, repeatError, reservedSegments, seconds, stepEntry, toFields, toItem, tours, withRepeat, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
 
 type Phase = Step['kind'] | 'repeat'
 const icons = { warmup: Sunrise, run: Activity, steady: Waves, recover: Footprints, cooldown: Flag, repeat: Repeat2 }
@@ -56,8 +55,9 @@ function EditBlockButton({ entry, position, issue, onEdit }: {
     <strong className="sequence-name">{label(entry)}</strong>
     <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
     <span className="sequence-details" id={'summary-block-' + entry.key}>
-      <span>{target(entry.step.speed)} km/h</span><span>pente {target(entry.step.incline)} %</span>
-      {issue && <span className="text-red">À corriger</span>}
+      <span className="step-speed">{target(entry.step.speed)} km/h</span>
+      <span className="step-incline"><span className="incline-label">Pente </span>{target(entry.step.incline)} %</span>
+      {issue && <small className="step-error text-red">À corriger</small>}
     </span>
   </button>
 }
@@ -77,9 +77,9 @@ function CycleHeader({ cycle, index, compact, open, issue, maxRepeat, onActivate
       aria-label={compact ? `Répétition du bloc ${index + 1} · ${countText}` : `Modifier le bloc ${index + 1} · Répétition`}
       aria-describedby={issueText ? `${durationId} ${issueId}` : durationId}
       aria-expanded={compact ? open : undefined} aria-controls={compact ? 'cycle-steps-' + cycle.key : undefined}>
-      {compact && <ChevronRight size={17} aria-hidden />}
-      <span><strong className="sequence-name">{open ? 'Répétition' : countText}</strong>
-        {!compact && <small>{cycle.steps.length} étape{cycle.steps.length === 1 ? '' : 's'} par tour</small>}</span>
+      <span><strong className="sequence-name">Répétition</strong>
+        <small>{!open && countText + ' · '}{cycle.steps.length} étape{cycle.steps.length === 1 ? '' : 's'} par tour</small></span>
+      {compact && <ChevronRight size={15} aria-hidden />}
     </button>
     {open && <NumberNudges label={`les tours du bloc ${index + 1}`} value={cycle.repeat} min={1} max={maxRepeat} increment={1} onChange={onRepeat}>
       <span className="cycle-count-entry">
@@ -99,8 +99,8 @@ function CycleHeader({ cycle, index, compact, open, issue, maxRepeat, onActivate
   </>
 }
 
-export function WorkoutSequence({ entries, onChange, preview, issues = [], pending }: {
-  entries: Entry[]; onChange: (entries: Entry[]) => void; preview?: Preview; issues?: ValidationIssue[]; pending: boolean
+export function WorkoutSequence({ entries, onChange, issues = [] }: {
+  entries: Entry[]; onChange: (entries: Entry[]) => void; issues?: ValidationIssue[]
 }) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [groupEnd, setGroupEnd] = useState(0)
@@ -118,7 +118,6 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
   const list = parent?.steps ?? entries
   const editing = panel && 'key' in panel ? list.find(e => e.key === panel.key) : undefined
   const selectedIndex = editing ? list.indexOf(editing) : -1
-  const expanded = entries.reduce((sum, e) => sum + segments(e), 0)
   const reserved = entries.reduce((sum, e) => sum + reservedSegments(e), 0)
   const remaining = Math.max(0, 120 - reserved)
   const maxRepeat = (cycle: CycleEntry) => {
@@ -170,7 +169,9 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const mobileCycle = compact && isCycle(e)
     const open = !compact || !!openCycles[e.key]
     return <div className={cx('sequence-line', isCycle(e) && 'cycle-heading')} data-open={isCycle(e) && open || undefined}>
-      <MoveHandle entry={e} position={position} disabled={!container && entries.length === 1} onChoose={() => setChoosing(e)} />
+      <MoveHandle entry={e} position={position} disabled={!container && entries.length === 1} onChoose={() => setChoosing(e)}>
+        <PhaseIcon phase={isCycle(e) ? 'repeat' : e.step.kind} />
+      </MoveHandle>
       {isCycle(e) ? <CycleHeader cycle={e} index={i} compact={compact} open={open} issue={issue} maxRepeat={maxRepeat(e)}
         onActivate={compact ? () => setCycleOpen(e.key, !open) : edit}
         onRepeat={(repeat, raw) => setList(entries.toSpliced(i, 1, withRepeat(e, repeat, raw)))} />
@@ -223,14 +224,13 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
       title={description} onClick={() => openAdd(index, container)}><Plus size={16} aria-hidden /></button>
   }
   return <section aria-labelledby="sequence-title" className="workout-sequence">
-    <div className="sequence-title"><h2 id="sequence-title">Déroulé</h2>{!!entries.length && addButton()}</div>
-    {!!entries.length && <div className="sequence-overview">
-      <div><span className="num text-time">{preview ? time(preview.summary.sec) : '—'}</span><small>{pending ? 'Calcul…' : `${count(expanded)} segment${expanded > 1 ? 's' : ''}`}</small></div>
-      {preview && <ProgrammeMini blocks={preview.blocks} height={38} className="min-w-0" />}
-    </div>}
+    <div className="sequence-title"><h2 id="sequence-title">Déroulé</h2>
+      {!!entries.length && addButton()}</div>
     {!entries.length ? <><p className="mb-3 text-subhead text-label-2">Choisissez le premier bloc.</p><Palette cycle={false} available={120} onPick={phase => insert(phase, 0)} /></>
       : <>
-        <SequenceDrag entries={entries} onMove={move}><ol className="sequence-track" data-full={remaining === 0 || undefined}>{entries.map((e, i) => <li key={e.key} className="sequence-node">
+        <SequenceDrag entries={entries} onMove={move}>
+          <div className="sequence-columns" aria-hidden="true"><span>Bloc</span><span>Vitesse</span><span>Pente</span><span>Durée</span></div>
+          <ol className="sequence-track" data-full={remaining === 0 || undefined}>{entries.map((e, i) => <li key={e.key} className="sequence-node">
           {insertBetween(i)}
           <DropBand id={e.key + '-root-before'} half="top" level="root" place={{ parent: null, index: i }} />
           <DropBand id={e.key + '-root-after'} half="bottom" level="root" place={{ parent: null, index: i + 1 }} />

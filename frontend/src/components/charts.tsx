@@ -96,15 +96,21 @@ export function ProgrammeChart({ blocks, className }: {
   }
   return <div ref={ref} className={className}>
     {!blocks.length || total <= 0 ? <p className="text-footnote text-label-2">Aucun segment</p> : <>
-      <div className="mb-2 flex min-h-[60px] items-center gap-1">
+      <div className="mb-3 flex min-h-11 items-center gap-1">
         <div className="min-w-0 flex-1">
-          <p className="text-subhead font-semibold wrap-anywhere">{active ? `${active.index + 1} · ${active.label}` : 'Consignes par segment'}</p>
+          <p className="text-headline wrap-anywhere">{active ? active.label : 'Profil d’effort'}</p>
           <p id={helpId} className="num mt-1 text-footnote text-label-2">{active
-            ? `${clock(active.start)}–${clock(active.end)} · durée ${clock(active.sec)}`
-            : 'Sélectionnez un segment pour lire ses consignes.'}</p>
+            ? `Segment ${active.index + 1} sur ${blocks.length} · ${clock(active.sec)}`
+            : `${blocks.length} segment${blocks.length > 1 ? 's' : ''}`}</p>
         </div>
         {active && <button type="button" aria-label="Effacer la sélection du segment" onClick={clear}
           className="pressable grid size-11 shrink-0 place-items-center rounded-full text-label-2"><X size={17} /></button>}
+        <div className="flex shrink-0 rounded-full bg-fill-3 text-label-2">
+          <button type="button" aria-label="Segment précédent" disabled={selected === 0} onClick={() => select((selected ?? blocks.length) - 1)}
+            className="pressable grid size-11 place-items-center rounded-full hover:bg-fill-3 disabled:text-label-3"><ChevronLeft size={18} /></button>
+          <button type="button" aria-label="Segment suivant" disabled={selected === blocks.length - 1} onClick={() => select((selected ?? -1) + 1)}
+            className="pressable grid size-11 place-items-center rounded-full hover:bg-fill-3 disabled:text-label-3"><ChevronRight size={18} /></button>
+        </div>
       </div>
       {w > 0 && <svg width={w} height={svgHeight} role="slider" tabIndex={0}
         aria-label="Explorer les segments de la séance" aria-describedby={helpId}
@@ -156,15 +162,6 @@ export function ProgrammeChart({ blocks, className }: {
         {[0, total / 2, total].map((seconds, i) => <text key={i} x={x(seconds)} y={svgHeight - 4}
           textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'} fontSize={11} fill="var(--color-label-2)" className="num">{clock(seconds)}</text>)}
       </svg>}
-      <div className="mt-1 flex items-center justify-between gap-2 text-footnote text-label-2">
-        <span className="num">{active ? `Segment ${active.index + 1} sur ${blocks.length}` : `${blocks.length} segments`}</span>
-        <div className="flex rounded-[12px] bg-fill-3">
-          <button type="button" aria-label="Segment précédent" disabled={selected === 0} onClick={() => select((selected ?? blocks.length) - 1)}
-            className="pressable grid size-11 place-items-center rounded-[8px] hover:bg-fill-3 disabled:text-label-3"><ChevronLeft size={20} /></button>
-          <button type="button" aria-label="Segment suivant" disabled={selected === blocks.length - 1} onClick={() => select((selected ?? -1) + 1)}
-            className="pressable grid size-11 place-items-center rounded-[8px] hover:bg-fill-3 disabled:text-label-3"><ChevronRight size={20} /></button>
-        </div>
-      </div>
     </>}
   </div>
 }

@@ -1,12 +1,12 @@
 import './editor/editor.css'
-import { Sparkles } from 'lucide-react'
+import { ChartNoAxesColumn, Check, PencilLine, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Page } from '../components/Shell'
-import { cx, Disclosure, Segmented, StatGrid } from '../components/ui'
+import { Button, cx, Segmented } from '../components/ui'
 import { WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/WorkoutSummary'
 import { errorMessage, isRecord } from '../lib/api'
 import { href, navigate } from '../lib/router'
-import { GOALS, GOAL_SHORT, LEVELS, isWorkoutInput, readWorkout, saveWorkout, usePreview, type Goal, type Level, type LoadState, type Workout, type WorkoutInput } from '../lib/workouts'
+import { GOAL_SHORT, LEVELS, isWorkoutInput, readWorkout, saveWorkout, usePreview, type Goal, type Level, type LoadState, type Workout, type WorkoutInput } from '../lib/workouts'
 import { acceptWorkoutProposal, readWorkoutProposal, type WorkoutProposal } from '../lib/coach'
 import { WorkoutDifferences } from '../components/WorkoutProposal'
 import { MenuRow } from './editor/BlockFields'
@@ -75,6 +75,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
   const inlineError = (path: (string | number)[]) => (path.length === 1 && path[0] === 'name')
     || (path[0] === 'items' && ((path.length === 3 && ['sec', 'speed', 'incline', 'repeat'].includes(String(path[2])))
       || (path.length === 5 && path[2] === 'steps' && ['sec', 'speed', 'incline'].includes(String(path[4])))))
+  const fieldIssuesOnly = preview.status === 'error' && !!preview.issues?.length && preview.issues.every(issue => inlineError(issue.path))
   const dirty = !!imported || fields.some(f => Object.keys(f).length > 0) || JSON.stringify(input) !== JSON.stringify(initial ? { name: initial.name, items: initial.items, goal: initial.goal ?? null, level: initial.level ?? null } : { name: '', items: [], goal: null, level: null })
   useEffect(() => {
     if (!dirty) return
@@ -101,9 +102,9 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
       setError(errorMessage(e)); setSaving(false)
     }
   }
-  return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier la séance' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : source ? `Version ${source.version} · ${source.name}` : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : source ? 'Fiche' : 'Mes séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
-    trailing={<button className="pressable h-11 text-headline text-accent disabled:text-label-3" disabled={saving || !name.trim() || !entries.length || preview.status !== 'ok' || (!dirty && !proposal)}
-      onClick={() => void save()}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>}>
+  return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier la séance' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : source ? `La version ${source.version} sera conservée.` : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : source ? 'Fiche' : 'Mes séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
+    trailing={<Button size="sm" disabled={saving || !name.trim() || !entries.length || preview.status !== 'ok' || (!dirty && !proposal)}
+      onClick={() => void save()}><Check size={16} aria-hidden />{saving ? 'Enregistrement…' : 'Enregistrer'}</Button>}>
     {restored && dirty && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 text-footnote text-label-2">
       <span>Brouillon repris</span>
       <button type="button" disabled={saving} onClick={discard} className="min-h-11 text-subhead text-accent">Abandonner le brouillon</button>
@@ -113,39 +114,38 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
       <Segmented label="Éditeur de séance" value={mobileView} onChange={changeView}
         options={[{ value: 'compose', label: 'Composition' }, { value: 'preview', label: 'Aperçu' }]} />
     </div>
-    <fieldset disabled={saving} className="grid min-w-0 gap-5 desk:grid-cols-[minmax(0,1fr)_clamp(260px,36%,380px)] desk:items-start desk:gap-7">
+    <fieldset disabled={saving} className="editor-workspace">
       <div className={cx('min-w-0 desk:block', mobileView === 'preview' && 'hidden')}>
-        <label className="block overflow-hidden rounded-[16px] bg-surface focus-within:ring-1 focus-within:ring-accent">
-          <span className="block px-4 pt-3 text-footnote font-semibold text-label-2">Nom de la séance</span>
-          <input autoComplete="off" maxLength={80} aria-label="Nom de la séance" aria-invalid={!!nameError} aria-describedby={nameHint ? 'workout-name-hint' : undefined} onBlur={() => setNameTouched(true)} value={name} onChange={e => setName(e.target.value)}
-            className="h-11 w-full bg-transparent px-4 text-headline outline-none placeholder:font-normal placeholder:text-label-2" placeholder="Ex. Marche du dimanche" />
-          {nameHint && <span id="workout-name-hint" className={cx('block px-4 pb-3 text-footnote', nameError ? 'text-red' : 'text-label-2')}>{nameHint}</span>}
-        </label>
-        <Disclosure className="mt-2" title={[goal && GOAL_SHORT[goal], level && LEVELS[level]].filter(Boolean).join(' · ') || 'Objectif et niveau'}>
-          <MenuRow title="Objectif" label="Objectif de la séance" value={goal} options={GOALS} empty="Non renseigné" onChange={setGoal} />
-          <MenuRow title="Niveau" label="Niveau de la séance" value={level} options={LEVELS} empty="Non renseigné" onChange={setLevel} />
-        </Disclosure>
-        <WorkoutSequence entries={entries} onChange={setEntries} preview={preview.status === 'ok' ? preview.data : undefined}
-          issues={preview.status === 'error' ? preview.issues : undefined} pending={entries.length > 0 && preview.status === 'loading'} />
-        {entries.length > 0 && preview.status === 'error' && !preview.issues?.every(issue => inlineError(issue.path)) &&
-          <WorkoutError message={preview.message} retry={retry} />}
+        <div className="editor-identity">
+          <label className="editor-name">
+            <span>Nom de la séance <PencilLine size={15} aria-hidden /></span>
+            <textarea autoComplete="off" rows={2} maxLength={80} aria-label="Nom de la séance" aria-invalid={!!nameError} aria-describedby={nameHint ? 'workout-name-hint' : undefined}
+              onBlur={() => setNameTouched(true)} value={name} onChange={e => setName(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur() } }}
+              placeholder="Ex. Marche du dimanche" />
+            {nameHint && <small id="workout-name-hint" className={nameError ? 'text-red' : 'text-label-2'}>{nameHint}</small>}
+          </label>
+          <div className="editor-metadata">
+            <MenuRow field title="Objectif" label="Objectif de la séance" value={goal} options={GOAL_SHORT} empty="Non renseigné" onChange={setGoal} />
+            <MenuRow field title="Niveau" label="Niveau de la séance" value={level} options={LEVELS} empty="Non renseigné" onChange={setLevel} />
+          </div>
+        </div>
+        <WorkoutSequence entries={entries} onChange={setEntries} issues={preview.status === 'error' ? preview.issues : undefined} />
+        {entries.length > 0 && preview.status === 'error' && !fieldIssuesOnly &&
+          <div className="desk:hidden"><WorkoutError message={preview.message} retry={retry} /></div>}
         {!restored && dirty && <div className="mt-3 flex items-center justify-between gap-2 text-footnote text-label-2">
           <span>Brouillon dans cet onglet</span><button type="button" className="min-h-11" onClick={discard}>Abandonner le brouillon</button>
         </div>}
       </div>
-      <aside className={cx('min-w-0 desk:sticky desk:top-16 desk:block', mobileView === 'compose' && 'hidden')} aria-label="Aperçu">
-        <h2 className="mb-3 text-title2">Aperçu de la séance</h2>
-        {!entries.length ? <p className="rounded-2xl bg-surface p-4 text-subhead text-label-2">Ajoutez un bloc pour voir la durée et les consignes.</p> : preview.status === 'ok' ? <WorkoutSummary data={preview.data} editing compact /> : <>
-          <StatGrid compact stats={['Durée', 'Distance', 'Kcal actives', 'Dénivelé équiv.'].map(label => ({ label, value: null, color: '' }))} />
-          {/* Les erreurs de champ s'affichent sous leur champ ; ici, seulement l'état et les erreurs sans champ. */}
-          {preview.status === 'error' ? preview.issues?.length && preview.issues.every(issue => inlineError(issue.path)) ?
-            <button type="button" onClick={() => changeView('compose')} className="mt-2 min-h-11 text-subhead text-accent desk:hidden">Corriger les champs de la composition</button> : <>
-            <p role="alert" className="mt-3 px-4 text-footnote text-red">{preview.message}</p>
-            <button onClick={retry} className="min-h-11 px-4 text-footnote text-accent">Vérifier à nouveau</button>
-          </> : <p role="status" className="mt-3 px-4 text-footnote text-label-2">Calcul de l’aperçu…</p>}
-        </>}
-        <p className="mt-3 px-4 text-footnote text-label-2">Jusqu’à 120 segments · 1–16 km/h · pente 0–10 %</p>
-        {source && <p className="mt-1 px-4 text-footnote text-label-2">La version {source.version} sera conservée.</p>}
+      <aside className={cx('editor-preview min-w-0 desk:block', mobileView === 'compose' && 'hidden')} aria-label="Aperçu">
+        <h2 className="mb-3 text-title2">Prévisions</h2>
+        {!entries.length ? <div className="editor-preview-empty"><ChartNoAxesColumn size={28} aria-hidden /><p>Ajoutez un premier bloc pour afficher les prévisions.</p></div>
+          : preview.status === 'ok' ? <WorkoutSummary data={preview.data} editing compact />
+          : preview.status === 'error' ? fieldIssuesOnly ? <div className="editor-preview-empty">
+              <p>Prévisions disponibles après correction des champs.</p>
+              <button type="button" onClick={() => changeView('compose')} className="min-h-11 text-subhead text-accent desk:hidden">Revenir à la composition</button>
+            </div> : <WorkoutError message={preview.message} retry={retry} />
+          : <div className="editor-preview-empty" role="status"><ChartNoAxesColumn className="animate-pulse" size={28} aria-hidden /><p>Calcul des prévisions…</p></div>}
         {proposal?.base && preview.status === 'ok' && <WorkoutDifferences before={proposal.base} after={preview.data} />}
         {source && <div className="mt-3 px-4">
           <a aria-disabled={dirty || saving} href={dirty || saving ? undefined : href.coachAdjust(source.id, source.version)}
