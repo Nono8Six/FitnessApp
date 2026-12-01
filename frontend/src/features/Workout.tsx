@@ -1,120 +1,82 @@
-import { ChevronsUpDown, Copy, History, Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { RunIcon } from '../components/Icons'
+import { Bookmark, BookmarkCheck, Check, ChevronRight, ClipboardList, History, Pencil, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Page } from '../components/Shell'
-import { Button, Glyph, Group, Row, Sheet, Tile } from '../components/ui'
-import { Menu } from '../components/Menu'
+import { Button, Group, Row, Sheet, Tile } from '../components/ui'
+import { useWorkoutActions, WorkoutMenu } from '../components/WorkoutActions'
 import { WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/WorkoutSummary'
 import { errorMessage } from '../lib/api'
 import { href, navigate } from '../lib/router'
-import { deleteWorkout, duplicateWorkout, GOALS, LEVELS, readVersions, selectWorkout, useLibrary, type Workout as WorkoutData } from '../lib/workouts'
+import { GOAL_SHORT, LEVELS, readVersions, useLibrary, type LoadState, type Workout as WorkoutData } from '../lib/workouts'
 import { StartButton } from './Direct'
 
 const shortDate = (value: string) => new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function Workout({ profile, id, requestedVersion }: { profile: string; id: string; requestedVersion?: number }) {
   const { state, reload } = useLibrary(profile)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [history, setHistory] = useState<WorkoutData[] | null>(null)
-  const [version, setVersion] = useState<number | null>(null)
-  const [versionReload, setVersionReload] = useState(0)
-  const mounted = useRef(true)
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  useEffect(() => {
-    if (!requestedVersion) return
-    let active = true
-    setBusy(true); setError('')
-    readVersions(profile, id).then(rows => {
-      if (!active) return
-      setHistory(rows)
-      if (rows.some(row => row.version === requestedVersion)) setVersion(requestedVersion)
-      else setError('Cette version n’existe plus.')
-    }).catch(e => { if (active) setError(errorMessage(e)) }).finally(() => { if (active) setBusy(false) })
-    return () => { active = false }
-  }, [profile, id, requestedVersion, versionReload])
-  const go = (to: string) => { if (mounted.current) navigate(to) }
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [history, setHistory] = useState<LoadState<WorkoutData[]>>({ status: 'loading' })
+  const [retry, setRetry] = useState(0)
   const source = state.status === 'ok' ? state.data.workouts.find(w => w.id === id) : undefined
   const selected = state.status === 'ok' && state.data.selected_id === id
-  const shown = history?.find(w => w.version === version) ?? source
-  const oldVersion = version !== null && version !== source?.version
-  const run = async (action: () => Promise<void>) => {
-    if (busy) return
-    setBusy(true); setError('')
-    try { await action() } catch (e) { console.warn('Fitness : action séance impossible', e); setError(errorMessage(e)) }
-    finally { setBusy(false) }
-  }
-  const loadVersions = () => void run(async () => { setHistory(await readVersions(profile, id)); setVersion(null) })
-  const ready = state.status === 'ok' && !!source && !!shown
-    && !(requestedVersion && (!history || !history.some(w => w.version === requestedVersion)))
-  return <Page title={shown?.name ?? 'Séance'} back={{ label: 'Séances', href: href.myWorkouts }}
-    subtitle={shown && `${shown.author === 'human' ? shown.author_name : 'ChatGPT'} · ${shortDate(shown.created_at)}`}
-    trailing={ready && <a href={href.editWorkout(id)} className="pressable flex h-11 items-center text-body text-accent">Modifier</a>}>
-    {state.status === 'loading' ? <WorkoutLoading /> : state.status === 'error' ? <WorkoutError message={state.message} retry={reload} />
-      : requestedVersion && (!history || !history.some(w => w.version === requestedVersion))
-        ? error ? <WorkoutError message={error} retry={() => setVersionReload(v => v + 1)} /> : <WorkoutLoading />
-      : !source || !shown ? <WorkoutError message="Cette séance n’existe plus dans ce profil." retry={reload} /> : <>
-        {/* Téléphone : action principale, détails, puis actions secondaires. PC : détails à gauche, actions à droite. */}
-        <div className="grid gap-6 desk:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] desk:grid-rows-[auto_1fr] desk:items-start desk:gap-x-8">
-          <div className="grid gap-4 desk:col-start-2 desk:row-start-1">
-            <div className="flex items-center gap-3">
-              <Glyph size={48}><RunIcon size={26} /></Glyph>
-              <div className="min-w-0 text-subhead">
-                <p className="font-semibold">{shown.goal ? GOALS[shown.goal] : 'Séance sur tapis'}</p>
-                <p className="text-label-2">{[shown.level && LEVELS[shown.level], `Version ${shown.version}`].filter(Boolean).join(' · ')}</p>
-              </div>
-            </div>
-            {oldVersion && <p role="status" className="rounded-[12px] bg-orange/15 px-4 py-2.5 text-subhead text-orange">Ancienne version · lecture seule</p>}
-            <StartButton profile={profile} workout={shown} />
-            <Button disabled={busy || oldVersion} onClick={() => void run(async () => {
-              await selectWorkout(profile, selected ? null : id); go(href.today)
-            })} variant="gray">{selected ? 'Retirer d’Aujourd’hui' : 'Choisir pour Aujourd’hui'}</Button>
-          </div>
-          <section className="min-w-0 desk:col-start-1 desk:row-span-2 desk:row-start-1" aria-label="Détails de la séance">
-            <WorkoutSummary data={shown} segments={shown} />
-          </section>
-          <aside className="grid gap-5 desk:col-start-2 desk:row-start-2" aria-label="Actions">
-            <Group><Row title="Bilans de cette séance" href={href.workoutReports(id)} /></Group>
-            <Group>
-              <Row href={href.coachAdjust(id, shown.version)} leading={<Tile color="var(--color-incline)"><Sparkles size={17} strokeWidth={2.2} /></Tile>} title="Ajuster avec ChatGPT" />
-              <Row onClick={busy ? undefined : () => void run(async () => {
-                const copy = await duplicateWorkout(profile, id); go(href.workout(copy.id))
-              })} leading={<Tile color="#8e8e93"><Copy size={17} strokeWidth={2.2} /></Tile>}
-                title={oldVersion ? 'Dupliquer la version actuelle' : 'Dupliquer'} chevron={false} />
-              {history ? <div className="g-row flex items-center gap-3 pl-4">
-                <Tile color="#8e8e93"><History size={17} strokeWidth={2.2} /></Tile>
-                <div className="row-sep flex min-h-11 flex-1 items-center justify-between gap-3 py-1 pr-2 text-body">
-                  Version
-                  <Menu label={`Version affichée : ${version ?? source.version}`}
-                    className="pressable flex h-11 items-center gap-1 rounded-[8px] px-2 text-body text-label-2"
-                    button={<><span className="num">{version ?? source.version}{(version ?? source.version) === source.version ? ' · actuelle' : ''}</span><ChevronsUpDown size={15} /></>}
-                    items={[...history].reverse().map(w => ({
-                      label: `Version ${w.version}${w.version === source.version ? ' · actuelle' : ''} · ${shortDate(w.created_at)}`,
-                      checked: w.version === (version ?? source.version), onSelect: () => setVersion(w.version),
-                    }))} />
-                </div>
-              </div> : <Row onClick={busy ? undefined : loadVersions} leading={<Tile color="#8e8e93"><History size={17} strokeWidth={2.2} /></Tile>} title="Voir les versions" />}
-            </Group>
-            <Group>
-              <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)}
-                className="g-row flex min-h-11 w-full items-center justify-center px-4 text-body text-red active:bg-fill-4 desk:hover:bg-fill-4 disabled:text-label-3">
-                Supprimer la séance
-              </button>
-            </Group>
-            <p className="-mt-2 px-4 text-footnote text-label-2">{shown.origin?.kind === 'catalog' ? 'Origine : modèle du catalogue' : shown.origin?.kind === 'chatgpt' ? 'Origine : proposition ChatGPT' : 'Origine : création manuelle'}
-              {shown.origin?.conversation_id && <> · <a href={href.coachConversation(shown.origin.conversation_id)} className="text-accent">Voir la conversation</a></>}</p>
-            {error && <p role="alert" className="px-1 text-subhead text-red">{error}</p>}
-          </aside>
-        </div>
-        <Sheet open={confirmDelete} onClose={() => { if (!busy) setConfirmDelete(false) }} title="Supprimer la séance">
-          <p className="mt-1 mb-6 px-1 text-subhead text-label-2">« {source.name} » et toutes ses versions seront supprimées.{selected ? ' Elle sera aussi retirée d’Aujourd’hui.' : ''}</p>
-          <Button variant="danger" className="w-full" disabled={busy} onClick={() => void run(async () => {
-            await deleteWorkout(profile, id); go(href.myWorkouts)
-          })}>{busy ? 'Suppression…' : 'Supprimer la séance'}</Button>
-          <Button variant="gray" className="mt-2.5 w-full" disabled={busy} onClick={() => setConfirmDelete(false)}>Annuler</Button>
-          {error && <p role="alert" className="mt-3 text-subhead text-red">{error}</p>}
-        </Sheet>
-      </>}
+  const oldVersion = !!source && !!requestedVersion && requestedVersion !== source.version
+  const needHistory = historyOpen || oldVersion
+  const actions = useWorkoutActions(profile, () => navigate(href.today), () => navigate(href.myWorkouts))
+  useEffect(() => {
+    if (!needHistory) return
+    let active = true
+    setHistory({ status: 'loading' })
+    readVersions(profile, id).then(data => { if (active) setHistory({ status: 'ok', data }) })
+      .catch(e => { if (active) setHistory({ status: 'error', message: errorMessage(e) }) })
+    return () => { active = false }
+  }, [profile, id, needHistory, retry])
+  const shown = oldVersion ? history.status === 'ok' && history.data.find(w => w.version === requestedVersion) : source
+  const retryHistory = () => setRetry(v => v + 1)
+  const back = { label: 'Mes séances', href: href.myWorkouts }
+  if (!source || !shown) return <Page title="Séance" back={back}>
+    {state.status === 'loading' || oldVersion && history.status === 'loading' ? <WorkoutLoading />
+      : state.status === 'error' ? <WorkoutError message={state.message} retry={reload} />
+      : oldVersion && history.status === 'error' ? <WorkoutError message={history.message} retry={retryHistory} />
+      : <><p role="alert" className="text-subhead text-label-2">{oldVersion ? 'Cette version est introuvable.' : 'Cette séance ne figure plus dans votre bibliothèque.'}</p>
+        <a className="inline-flex min-h-11 items-center text-accent" href={oldVersion ? href.workout(id) : back.href}>{oldVersion ? 'Voir la version actuelle' : 'Revenir à mes séances'}</a></>}
+  </Page>
+  return <Page title={shown.name} back={back} showAvatar={false}
+    subtitle={[shown.goal && GOAL_SHORT[shown.goal], shown.level && LEVELS[shown.level], `Version ${shown.version}`].filter(Boolean).join(' · ')}
+    trailing={!oldVersion && <><a href={href.editWorkout(id)} className="pressable flex min-h-11 items-center gap-1.5 px-2 text-subhead font-semibold text-accent"><Pencil size={15} />Modifier</a>
+      <WorkoutMenu workout={source} selected={selected} actions={actions} /></>}>
+    {actions.feedback}
+    {oldVersion && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-x-3 rounded-xl bg-orange/15 px-4 py-1 text-subhead">
+      <span className="text-orange">Ancienne version · lecture seule</span><a className="inline-flex min-h-11 items-center font-semibold" href={href.workout(id)}>Voir la version actuelle</a>
+    </div>}
+    <div className="grid gap-6 desk:grid-cols-[minmax(0,1fr)_minmax(240px,320px)] desk:grid-rows-[auto_1fr] desk:items-start desk:gap-x-8">
+      <div className="grid gap-2 desk:col-start-2 desk:row-start-1">
+        <StartButton profile={profile} workout={shown} />
+        {!oldVersion && <Button disabled={actions.busy} onClick={() => actions.choose(selected ? null : id)} variant="gray">
+          {selected ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}{selected ? 'Retirer de la sélection libre' : 'Choisir comme séance libre'}
+        </Button>}
+      </div>
+      <section className="min-w-0 desk:col-start-1 desk:row-span-2 desk:row-start-1" aria-labelledby="workout-programme">
+        <h2 id="workout-programme" className="mb-3 text-title2">Programme de la séance</h2>
+        <WorkoutSummary data={shown} segments={shown} />
+      </section>
+      <aside className="min-w-0 desk:col-start-2 desk:row-start-2" aria-label="Suivi de la séance">
+        <h2 className="mb-3 text-title2">Suivi de la séance</h2>
+        <Group>
+          <Row href={href.workoutReports(id)} leading={<Tile><ClipboardList size={17} /></Tile>} title="Bilans de cette séance" />
+          <Row href={href.coachAdjust(id, shown.version)} leading={<Tile color="var(--color-incline)"><Sparkles size={17} /></Tile>} title="Ajuster avec le coach" />
+          <Row onClick={() => setHistoryOpen(true)} leading={<Tile color="var(--color-label-2)"><History size={17} /></Tile>}
+            title="Historique des versions" trailing={`v${shown.version}`} />
+        </Group>
+        <p className="mt-4 px-1 text-footnote text-label-2">Version {shown.version} enregistrée le {shortDate(shown.created_at)} par {shown.author === 'human' ? shown.author_name : 'ChatGPT'}.</p>
+        <p className="mt-1 px-1 text-footnote text-label-2">{shown.origin?.kind === 'catalog' ? 'Issue d’un modèle du catalogue.' : shown.origin?.kind === 'chatgpt' ? 'Issue d’une proposition du coach.' : 'Créée manuellement.'}
+          {shown.origin?.conversation_id && <> <a href={href.coachConversation(shown.origin.conversation_id)} className="inline-flex min-h-11 items-center text-accent">Voir la conversation</a></>}</p>
+      </aside>
+    </div>
+    <Sheet open={historyOpen} onClose={() => setHistoryOpen(false)} title="Historique des versions">
+      {history.status === 'loading' ? <WorkoutLoading /> : history.status === 'error' ? <WorkoutError message={history.message} retry={retryHistory} />
+        : <Group>{history.data.map(w => <Row key={w.version} title={`Version ${w.version}${w.version === source.version ? ' · actuelle' : ''}`}
+          subtitle={`${shortDate(w.created_at)} · ${w.author === 'human' ? w.author_name : 'ChatGPT'}`} chevron={false}
+          trailing={w.version === shown.version ? <Check size={18} aria-label="Version affichée" /> : <ChevronRight size={17} />}
+          onClick={() => { setHistoryOpen(false); navigate(w.version === source.version ? href.workout(id) : `${href.workout(id)}?version=${w.version}`) }} />)}</Group>}
+    </Sheet>
   </Page>
 }

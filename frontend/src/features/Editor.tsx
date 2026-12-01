@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Minus, Plus, Repeat as RepeatIcon, Sparkles, Trash2 } from 'lucide-react'
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { Page } from '../components/Shell'
-import { Button, cx, Group, StatGrid } from '../components/ui'
+import { Button, cx, Group, Segmented, StatGrid } from '../components/ui'
 import { Menu } from '../components/Menu'
 import { WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/WorkoutSummary'
 import { errorMessage, isRecord } from '../lib/api'
@@ -120,6 +120,12 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
   const [level, setLevel] = useState<Level | null>(starting?.level ?? null)
   const [entries, setEntries] = useState(() => (starting?.items ?? [newStep()]).map((item, index) => entry(item, index === 0, restored?.fields[index])))
   const [saving, setSaving] = useState(false)
+  const [mobileView, setMobileView] = useState<'compose' | 'preview'>('compose')
+  const viewSwitch = useRef<HTMLDivElement>(null)
+  const changeView = (view: typeof mobileView) => {
+    setMobileView(view)
+    if (window.scrollY > 0) requestAnimationFrame(() => viewSwitch.current?.scrollIntoView({ block: 'start' }))
+  }
   const [error, setError] = useState('')
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -172,15 +178,20 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
       setError(errorMessage(e)); setSaving(false)
     }
   }
-  return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier la séance' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : 'Séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
+  return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier la séance' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : source ? `Version ${source.version} · ${source.name}` : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : source ? 'Fiche' : 'Mes séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
     trailing={<button className="pressable h-11 text-headline text-accent disabled:text-label-3" disabled={saving || preview.status !== 'ok' || (!dirty && !proposal)}
       onClick={() => void save()}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>}>
     {dirty && <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 border-b border-sep text-footnote text-label-2">
       <span>{restored ? 'Brouillon repris' : 'Brouillon dans cet onglet'}</span>
       <button type="button" disabled={saving} onClick={discard} className="min-h-11 text-subhead text-accent">Abandonner le brouillon</button>
     </div>}
-    <fieldset disabled={saving} className="grid min-w-0 gap-7 desk:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] desk:items-start">
-      <div className="min-w-0 desk:col-start-1 desk:row-start-1">
+    {error && <p role="alert" className="mb-4 rounded-xl bg-red/15 px-4 py-3 text-subhead text-red">{error}</p>}
+    <div ref={viewSwitch} className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-20 mb-4 scroll-mt-[calc(3rem+env(safe-area-inset-top))] bg-bg py-1 desk:hidden">
+      <Segmented label="Éditeur de séance" value={mobileView} onChange={changeView}
+        options={[{ value: 'compose', label: 'Composition' }, { value: 'preview', label: 'Aperçu' }]} />
+    </div>
+    <fieldset disabled={saving} className="grid min-w-0 gap-7 desk:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] desk:items-start">
+      <div className={cx('min-w-0 desk:col-start-1 desk:row-start-1 desk:block', mobileView === 'preview' && 'hidden')}>
         <label className="block overflow-hidden rounded-[16px] bg-surface focus-within:ring-1 focus-within:ring-accent">
           <span className="block px-4 pt-3 text-footnote font-semibold text-label-2">Nom de la séance</span>
           <input autoComplete="off" maxLength={80} aria-label="Nom de la séance" aria-invalid={!!errorAt(['name'])} value={name} onChange={e => setName(e.target.value)}
@@ -192,13 +203,13 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
           <MenuRow title="Niveau" label="Niveau de la séance" value={level} options={LEVELS} empty="Non renseigné" onChange={setLevel} />
         </Group>
       </div>
-      <div className="grid min-w-0 content-start gap-2 desk:col-start-1 desk:row-start-2">
+      <div className={cx('min-w-0 content-start gap-2 desk:col-start-1 desk:row-start-2 desk:grid', mobileView === 'preview' ? 'hidden' : 'grid')}>
         <h2 className="mb-1 text-title2">Blocs <span className="text-subhead text-label-2">{entries.length}</span></h2>
         {entries.map(({ key, value: item, initiallyOpen, fields }, i) => <FieldDraft.Provider key={key}
           value={{ fields, remember: (field, text) => rememberField(key, field, text) }}>
           <details open={initiallyOpen} className="editor-block group rounded-[16px] bg-surface">
           <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
-            <span className="num grid size-8 shrink-0 place-items-center rounded-lg bg-fill-3 text-footnote font-semibold">{i + 1}</span>
+            <span className={cx('num grid size-8 shrink-0 place-items-center rounded-lg text-footnote font-semibold', !isRepeat(item) && isHard(item.kind) ? 'bg-accent/12 text-accent' : 'bg-fill-3')}>{i + 1}</span>
             <span className="min-w-0 flex-1">
               <strong className="block text-subhead">{isRepeat(item) ? `Répéter ${Number.isFinite(item.repeat) ? item.repeat : '—'} fois` : KIND_LABEL[item.kind]}</strong>
               <span className="num text-footnote text-label-2">{isRepeat(item) ? `${item.steps.length} bloc${item.steps.length > 1 ? 's' : ''} par répétition`
@@ -209,7 +220,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
             <ChevronDown size={18} aria-hidden className="shrink-0 text-label-2 group-open:rotate-180" />
           </summary>
           <div className="flex items-center justify-between border-t border-sep px-4">
-            <span className="text-footnote text-label-2">Bloc {i + 1}</span>
+            <span className="text-footnote text-label-2">Ordre du bloc</span>
             <div className="flex shrink-0">
               <button aria-label={`Monter le bloc ${i + 1}`} disabled={i === 0} onClick={() => move(i, -1)} className="grid size-11 place-items-center text-label-2 disabled:text-label-3"><ArrowUp size={17} /></button>
               <button aria-label={`Descendre le bloc ${i + 1}`} disabled={i === entries.length - 1} onClick={() => move(i, 1)} className="grid size-11 place-items-center text-label-2 disabled:text-label-3"><ArrowDown size={17} /></button>
@@ -233,21 +244,22 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
           </div>
         </details></FieldDraft.Provider>)}
         <div className="grid grid-cols-2 gap-3">
-          <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry(newStep())])}><Plus size={18} />Bloc</Button>
+          <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry(newStep())])}><Plus size={18} />Ajouter un bloc</Button>
           <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry({ repeat: 3, steps: [newStep(), { kind: 'recover', sec: 60, speed: 4, incline: 0 }] })])}><RepeatIcon size={18} />Répétition</Button>
         </div>
       </div>
-      <aside className="min-w-0 desk:sticky desk:top-16 desk:col-start-2 desk:row-span-2 desk:row-start-1" aria-label="Aperçu">
+      <aside className={cx('min-w-0 desk:sticky desk:top-16 desk:col-start-2 desk:row-span-2 desk:row-start-1 desk:block', mobileView === 'compose' && 'hidden')} aria-label="Aperçu">
         <h2 className="mb-3 text-title2">Aperçu de la séance</h2>
         {preview.status === 'ok' ? <WorkoutSummary data={preview.data} editing compact /> : <>
           <StatGrid compact stats={['Durée', 'Distance', 'Kcal actives', 'Dénivelé équiv.'].map(label => ({ label, value: null, color: '' }))} />
           {/* Les erreurs de champ s'affichent sous leur champ ; ici, seulement l'état et les erreurs sans champ. */}
-          {preview.status === 'error' ? !(preview.issues?.length && preview.issues.every(issue => inlineError(issue.path))) && <>
+          {preview.status === 'error' ? preview.issues?.length && preview.issues.every(issue => inlineError(issue.path)) ?
+            <button type="button" onClick={() => changeView('compose')} className="mt-2 min-h-11 text-subhead text-accent desk:hidden">Corriger les champs de la composition</button> : <>
             <p role="alert" className="mt-3 px-4 text-footnote text-red">{preview.message}</p>
             <button onClick={retry} className="min-h-11 px-4 text-footnote text-accent">Vérifier à nouveau</button>
           </> : <p role="status" className="mt-3 px-4 text-footnote text-label-2">Calcul de l’aperçu…</p>}
         </>}
-        <p className="mt-3 px-4 text-footnote text-label-2">120 segments · 1–16 km/h · pente 0–10 %</p>
+        <p className="mt-3 px-4 text-footnote text-label-2">Jusqu’à 120 segments · 1–16 km/h · pente 0–10 %</p>
         {source && <p className="mt-1 px-4 text-footnote text-label-2">La version {source.version} sera conservée.</p>}
         {proposal?.base && preview.status === 'ok' && <WorkoutDifferences before={proposal.base} after={preview.data} />}
         {source && <div className="mt-3 px-4">
@@ -255,7 +267,6 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
             className={cx('inline-flex min-h-11 items-center gap-1.5 text-subhead', dirty || saving ? 'text-label-3' : 'text-accent')}><Sparkles size={16} />Ajuster avec ChatGPT</a>
           {dirty && <p className="mt-2 text-footnote text-label-2">Enregistrez vos changements avant de demander un ajustement.</p>}
         </div>}
-        {error && <p role="alert" className="mt-4 px-4 text-subhead text-red">{error}</p>}
       </aside>
     </fieldset>
   </Page>

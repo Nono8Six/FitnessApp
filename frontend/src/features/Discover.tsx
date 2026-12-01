@@ -128,46 +128,52 @@ export function Discover({ profile }: { profile: string }) {
     finally { saving.current = false; if (mounted.current) setBusy(false) }
   }
   return <>
-    <div className="mb-3 flex flex-wrap gap-2">
-      <button type="button" onClick={() => { setTargetError(undefined); setTargetOpen(true) }} aria-label={`Cible : ${value} ${LIMITS[mode].unit}. Modifier`} className={pillClass}>
-        {mode === 'duration' ? <Timer size={16} strokeWidth={2.4} className="text-time" /> : <Flame size={16} strokeWidth={2.4} className="text-energy" />}
-        <span className="num">{value.toLocaleString('fr-FR')} {LIMITS[mode].unit}</span>
-        <ChevronDown size={15} strokeWidth={2.6} className="text-label-2" />
-      </button>
-      <Menu label={`Difficulté : ${LEVELS[level]}`} align="start" className={pillClass}
-        button={<><Gauge size={16} strokeWidth={2.4} className="text-label-2" />{LEVELS[level]}<ChevronDown size={15} strokeWidth={2.6} className="text-label-2" /></>}
-        items={LEVEL_OPTIONS.map(o => ({ label: o.label, checked: o.value === level, onSelect: () => setLevel(o.value) }))} />
+    <div className="catalog-controls">
+      <div>
+        <h2 className="mb-2 text-subhead font-semibold text-label-2">Personnaliser les modèles</h2>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => { setTargetError(undefined); setTargetOpen(true) }}
+            aria-label={`Cible : ${value} ${LIMITS[mode].unit}. Modifier`} className={pillClass}>
+            {mode === 'duration' ? <Timer size={16} strokeWidth={2.4} className="text-time" /> : <Flame size={16} strokeWidth={2.4} className="text-energy" />}
+            <span className="num">{value.toLocaleString('fr-FR')} {LIMITS[mode].unit}</span>
+            <ChevronDown size={15} strokeWidth={2.6} className="text-label-2" />
+          </button>
+          <Menu label={`Difficulté : ${LEVELS[level]}`} align="start" className={pillClass}
+            button={<><Gauge size={16} strokeWidth={2.4} className="text-label-2" />{LEVELS[level]}<ChevronDown size={15} strokeWidth={2.6} className="text-label-2" /></>}
+            items={LEVEL_OPTIONS.map(o => ({ label: o.label, checked: o.value === level, onSelect: () => setLevel(o.value) }))} />
+        </div>
+      </div>
+      <div className="min-w-0">
+        <h2 className="mb-2 text-subhead font-semibold text-label-2">Objectif</h2>
+        <ChipRow label="Objectifs du catalogue" className="mx-0! flex-wrap px-0!">
+          <Chip selected={goal === null} onClick={() => setGoal(null)}>Tous</Chip>
+          {(Object.keys(GOALS) as Goal[]).map(key => <Chip key={key} selected={goal === key} onClick={() => setGoal(key)}>{GOAL_SHORT[key]}</Chip>)}
+        </ChipRow>
+      </div>
     </div>
-    <ChipRow label="Objectifs du catalogue" className="mb-7">
-      <Chip selected={goal === null} onClick={() => setGoal(null)}>Tous</Chip>
-      {(Object.keys(GOALS) as Goal[]).map(key => <Chip key={key} selected={goal === key} onClick={() => setGoal(key)}>{GOAL_SHORT[key]}</Chip>)}
-    </ChipRow>
     {feedback}
     {missingWeight && <WeightLink className="mb-4" />}
     {!missingWeight && options.length > 0 && groups.map(key => <section key={key} className="mb-9" aria-labelledby={`goal-${key}`}>
-      <h2 id={`goal-${key}`} className="mb-3 px-1 text-title2">{GOALS[key]}</h2>
+      <h2 id={`goal-${key}`} className="mb-3 text-title2">{key === 'incline' ? GOAL_SHORT[key] : GOALS[key]}</h2>
       <div className="grid gap-3 desk:grid-cols-2 desk:gap-4">{options.filter(w => w.goal === key && w.level === level).map(w => <button key={w.template_id} type="button"
         onClick={() => { setTemplate({ id: w.template_id, name: w.name }); setError(''); setTargetError(undefined) }}
         className="pressable flex min-w-0 flex-col rounded-[22px] bg-surface p-4 text-left desk:p-5 desk:hover:bg-[#232325]">
-        {w.workout ? <WorkoutCard data={w.workout} /> : <><h3 className="text-headline">{w.name}</h3><p className="mt-2 text-subhead text-orange">{w.message}</p></>}
-        <p className="mt-3 text-footnote text-label-2">{w.description}</p>
+        {w.workout ? <WorkoutCard data={w.workout} description={w.description} /> : <><h3 className="text-headline">{w.name}</h3>
+          <p className="mt-1 text-subhead text-label-2">{w.description}</p><p className="mt-2 text-subhead text-orange">{w.message}</p></>}
       </button>)}</div>
     </section>)}
 
-    <Sheet open={targetOpen} onClose={() => setTargetOpen(false)} title="Cible"
+    <Sheet open={targetOpen} onClose={() => setTargetOpen(false)} title="Cible des modèles"
       trailing={<button type="button" disabled={!!targetError} onClick={() => setTargetOpen(false)} className="pressable -mr-2 h-11 min-w-11 px-2 text-headline text-accent disabled:text-label-3">OK</button>}>
       <TargetRows mode={mode} value={value} disabled={busy} onMode={setMode} onValue={setValue} error={targetError} onInvalid={setTargetError} />
     </Sheet>
 
-    <Sheet wide open={!!template} onClose={() => { if (!busy) setTemplate(null) }} title={selected?.name ?? template?.name ?? 'Séance'}
+    <Sheet wide fillHeight open={!!template} onClose={() => { if (!busy) setTemplate(null) }} title={selected?.name ?? template?.name ?? 'Séance'}
       leading={<button type="button" disabled={busy} className="pressable -ml-2 h-11 min-w-11 px-2 text-body text-accent disabled:text-label-3" onClick={() => setTemplate(null)}>Fermer</button>}
       footer={<>
         {error && <p role="alert" className="mb-2 text-subhead text-red">{error}</p>}
         <Button className="w-full" disabled={busy || !shown || !!targetError} onClick={() => void add()}>{busy ? 'Ajout…' : 'Ajouter à mes séances'}</Button>
       </>}>
-      {selected && <p className="mb-4 px-1 text-subhead text-label-2">
-        <span className="text-label">{GOALS[selected.goal]}</span> · {LEVELS[selected.level]}<br />{selected.description}
-      </p>}
       <TargetRows mode={mode} value={value} disabled={busy} onMode={setMode} onValue={setValue} error={targetError} onInvalid={setTargetError}>
         <div className="g-row pl-4">
           <div className="row-sep py-2.5 pr-4">
@@ -175,6 +181,9 @@ export function Discover({ profile }: { profile: string }) {
           </div>
         </div>
       </TargetRows>
+      {selected && <p className="mt-4 px-1 text-subhead text-label-2">
+        <span className="text-label">{GOAL_SHORT[selected.goal]}</span> · {selected.description}
+      </p>}
       <div className="mt-5">{feedback}</div>
       {selected?.message && <p role="status" className="rounded-[12px] bg-orange/15 px-4 py-3 text-subhead text-orange">{selected.message}</p>}
       {mode === 'calories' && selected?.weight_kg === null && <WeightLink className="mt-3" />}

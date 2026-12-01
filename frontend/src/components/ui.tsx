@@ -377,6 +377,7 @@ export function Sheet({
   trailing,
   footer,
   wide = false,
+  fillHeight = false,
 }: {
   open: boolean
   onClose: () => void
@@ -388,6 +389,8 @@ export function Sheet({
   footer?: ReactNode
   /** Feuille de 640 px sur PC, pour un aperçu avec graphique. */
   wide?: boolean
+  /** Garde les commandes en place quand le contenu de l’aperçu se recalcule. */
+  fillHeight?: boolean
 }) {
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -403,7 +406,7 @@ export function Sheet({
       onCancel={event => { event.preventDefault(); onClose() }} className="sheet-overlay">
       <div className="sheet-backdrop" onClick={onClose} />
       <div className={cx('sheet-panel animate-sheet relative flex w-full min-w-0 flex-col overflow-hidden rounded-t-[24px] bg-surface desk:rounded-[22px]',
-        wide ? 'desk:max-w-[640px]' : 'desk:max-w-[480px]')}>
+        wide ? 'desk:max-w-[640px]' : 'desk:max-w-[480px]', fillHeight && 'h-[min(94dvh,900px)]')}>
         <div className="shrink-0 px-4 pb-1">
           <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-label-3 desk:hidden" />
           <div className="flex min-h-14 items-center gap-3 py-1">
@@ -413,7 +416,7 @@ export function Sheet({
             {!leading && !trailing && <button type="button" aria-label="Fermer" onClick={onClose} className="pressable ml-auto grid size-11 shrink-0 place-items-center rounded-full bg-fill-3"><X size={18} /></button>}
           </div>
         </div>
-        <div className={cx('min-h-0 overflow-y-auto overscroll-contain px-4 pt-2 [&_.group-bg]:bg-surface-2', footer ? 'pb-4' : 'pb-[max(24px,env(safe-area-inset-bottom))]')}>{children}</div>
+        <div className={cx('min-h-0 overflow-y-auto overscroll-contain px-4 pt-2 [&_.group-bg]:bg-surface-2', fillHeight && 'flex-1', footer ? 'pb-4' : 'pb-[max(24px,env(safe-area-inset-bottom))]')}>{children}</div>
         {footer && (
           <div className="shrink-0 border-t border-sep px-4 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">
             {footer}

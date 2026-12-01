@@ -32,6 +32,7 @@ export function parse(hash: string): Route {
   if (hash === href.direct) return { name: 'direct' }
   if (hash === href.library) return { name: 'library' }
   if (hash === href.myWorkouts) return { name: 'library', view: 'mine' }
+  if (hash === href.catalog) return { name: 'library', view: 'discover' }
   if (hash === href.coach) return { name: 'coach' }
   if (hash === href.coachCreate) return { name: 'coach', createWorkout: true }
   if (hash === href.coachProgress) return { name: 'coach', goalAction: 'progress' }
@@ -74,6 +75,7 @@ export const href = {
   coachReport: (id: string) => `#/coach?bilan=${id}`,
   library: '#/seances',
   myWorkouts: '#/seances?vue=mes',
+  catalog: '#/seances?vue=catalogue',
   coachCreate: '#/coach?creer=seance',
   coachProgress: '#/coach?objectif=bilan',
   coachGoal: '#/coach?objectif=definir',

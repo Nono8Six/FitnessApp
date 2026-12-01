@@ -181,8 +181,10 @@ Interdits : sous-titres marketing, mentions « démonstration » ou « fictif »
 
 ## 10. Composition des écrans
 
+- **Séances.** L’onglet ouvre **Mes séances**. Dans l’ordre par défaut, la séance libre choisie apparaît une seule fois, en tête, avec son profil et ses mesures. La recherche, les filtres et les tris par nom ou durée incluent toutes les séances du profil. Le menu de chaque séance donne accès à la modification, à la sélection libre, au coach, aux bilans, à la duplication et à la suppression avec confirmation. Le **Catalogue** regroupe les modèles par objectif. La cible et le niveau règlent leur aperçu avant l’ajout.
+- **Fiche de séance.** Le programme réunit les prévisions et le détail des segments. Le suivi rassemble bilans, ajustement avec le coach et historique des versions. Une ancienne version indique son état et permet de revenir à l’actuelle.
 - **Aujourd’hui.** Le nom, le démarrage, le détail et les mesures de la séance occupent un même ensemble. La grille de mesures passe à quatre colonnes dès que sa propre largeur le permet. Un objectif chiffré avec un résultat complet associe valeur, cible et anneau.
-- **Éditeur.** Chaque bloc replié affiche son type et ses consignes. Le premier bloc et les blocs ajoutés sont ouverts. Les erreurs restent visibles dans les en-têtes repliés.
+- **Éditeur.** Chaque bloc replié affiche son type et ses consignes. Le premier bloc et les blocs ajoutés sont ouverts. Les erreurs restent visibles dans les en-têtes repliés. Sur téléphone, **Composition** et **Aperçu** restent accessibles en haut pendant le défilement. Sur PC, les deux sont côte à côte.
 - **Bilans.** L’historique est groupé par mois. Chaque ligne réserve la largeur au nom et précise le jour, l’heure, la durée active, le statut et le ressenti renseigné. Le bilan individuel place le ressenti et la suite du programme avant les options d’export.
 
 Les décisions par composant, les mesures et les parcours vérifiés figurent dans la [revue du 1er décembre 2026](docs/design/REVUE_COMPOSANTS.md).

@@ -48,6 +48,7 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 
 ## 4. Améliorations après audit
 
+- Dans **Séances**, la bibliothèque personnelle s’ouvre en premier. La séance libre choisie, les commandes de gestion et le catalogue ont des accès distincts. La recherche accepte les noms sans accents. La fiche donne accès aux versions et l’éditeur mobile permet de passer directement des blocs à l’aperçu.
 - Synchronisation sortante Foulée retirée, données existantes conservées. Brouillons de séance repris par profil et version. L’accueil distingue une sélection libre d’une séance prévue. Un changement de profil depuis un bilan ouvre son historique.
 
 - Le Planning permet de déclarer une sortie dehors et de la rattacher à un créneau du même jour. Le bilan de cinq semaines relie les durées, distances et ressentis aux séances sources. Avant validation du programme, la comparaison indique les changements et regroupe les séances conservées.
