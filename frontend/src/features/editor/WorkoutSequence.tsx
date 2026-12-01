@@ -6,9 +6,9 @@ import { ProgrammeMini } from '../../components/charts'
 import { clock, dec1 } from '../../lib/format'
 import type { ValidationIssue } from '../../lib/api'
 import { isHard, KIND_LABEL, type Preview, type Step } from '../../lib/workouts'
-import { BlockFields } from './BlockFields'
+import { BlockFields, NumberNudges } from './BlockFields'
 import { DropBand, MoveHandle, MoveSheet, SequenceDrag } from './SequenceDrag'
-import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, reservedSegments, seconds, segments, stepEntry, toFields, toItem, tours, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
+import { cycleEntry, initialStep, isCycle, moveEntry, readEntry, reservedSegments, seconds, segments, stepEntry, toFields, toItem, tours, withRepeat, type CycleEntry, type Entry, type Place, type StepEntry } from './sequence'
 
 type Phase = Step['kind'] | 'repeat'
 const icons = { warmup: Sunrise, run: Activity, steady: Waves, recover: Footprints, cooldown: Flag, repeat: Repeat2 }
@@ -50,20 +50,40 @@ function insertionContext(list: Entry[], index: number) {
 }
 
 function EditBlockButton({ entry, position, issue, onEdit }: {
-  entry: Entry; position: string; issue: boolean; onEdit: () => void
+  entry: StepEntry; position: string; issue: boolean; onEdit: () => void
 }) {
-  const cycle = isCycle(entry)
   return <button id={'edit-block-' + entry.key} type="button" className="sequence-open" onClick={onEdit} aria-label={`Modifier ${position} · ${label(entry)}`} aria-describedby={`summary-block-${entry.key} duration-block-${entry.key}`}>
     <strong className="sequence-name">{label(entry)}</strong>
     <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
     <span className="sequence-details" id={'summary-block-' + entry.key}>
-      {cycle ? <>
-        <span className="sequence-tours"><Repeat2 size={13} aria-hidden />{tourLabel(entry.repeat)}</span>
-        {' '}<span>de {entry.steps.length} étape{entry.steps.length === 1 ? '' : 's'}</span>
-      </> : <><span>{target(entry.step.speed)} km/h</span><span>pente {target(entry.step.incline)} %</span></>}
+      <span>{target(entry.step.speed)} km/h</span><span>pente {target(entry.step.incline)} %</span>
       {issue && <span className="text-red">À corriger</span>}
     </span>
   </button>
+}
+
+function CycleHeader({ cycle, index, compact, open, issue, maxRepeat, onActivate, onRepeat }: {
+  cycle: CycleEntry; index: number; compact: boolean; open: boolean; issue: boolean; maxRepeat: number
+  onActivate: () => void; onRepeat: (count: number) => void
+}) {
+  const actionId = 'edit-block-' + cycle.key
+  const durationId = 'duration-block-' + cycle.key
+  const countText = tourLabel(cycle.repeat)
+  return <>
+    <button id={actionId} type="button" className="cycle-heading-action" onClick={onActivate}
+      aria-label={compact ? `Répétition du bloc ${index + 1} · ${countText}` : `Modifier le bloc ${index + 1} · Répétition`}
+      aria-describedby={issue ? `${durationId} cycle-issue-${cycle.key}` : durationId}
+      aria-expanded={compact ? open : undefined} aria-controls={compact ? 'cycle-steps-' + cycle.key : undefined}>
+      {compact && <ChevronRight size={17} aria-hidden />}
+      <span><strong className="sequence-name">{open ? 'Répétition' : countText}</strong>
+        {!compact && <small>{cycle.steps.length} étape{cycle.steps.length === 1 ? '' : 's'} par tour</small>}</span>
+    </button>
+    {open && <NumberNudges label={`les tours du bloc ${index + 1}`} value={cycle.repeat} min={1} max={maxRepeat} increment={1} onChange={onRepeat}>
+      <output aria-live="polite" aria-atomic="true">{countText}</output>
+    </NumberNudges>}
+    <label htmlFor={actionId} id={durationId} className="sequence-duration cycle-duration"><span className="sr-only">Durée totale </span>{time(seconds(cycle))}</label>
+    {issue && <span id={'cycle-issue-' + cycle.key} className="cycle-issue text-red">À corriger</span>}
+  </>
 }
 
 export function WorkoutSequence({ entries, onChange, preview, issues = [], pending }: {
@@ -88,7 +108,7 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
   const expanded = entries.reduce((sum, e) => sum + segments(e), 0)
   const reserved = entries.reduce((sum, e) => sum + reservedSegments(e), 0)
   const remaining = Math.max(0, 120 - reserved)
-  const maxRepeat = editing && isCycle(editing) ? Math.max(1, Math.floor((120 - reserved + reservedSegments(editing)) / editing.steps.length)) : 1
+  const maxRepeat = (cycle: CycleEntry) => Math.max(1, Math.floor((120 - reserved + reservedSegments(cycle)) / cycle.steps.length))
   const setList = (next: Entry[], container?: CycleEntry) => {
     if (!container) onChange(next)
     else if (next.every(isStep)) onChange(entries.map(e => e.key === container.key ? { ...container, steps: next } : e))
@@ -132,16 +152,13 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const edit = () => { focusKey.current = e.key; setPanel({ type: 'edit', key: e.key, parent: parentKey }) }
     const issue = hasIssue(path(i, container))
     const mobileCycle = compact && isCycle(e)
-    const open = !!openCycles[e.key]
-    return <div className="sequence-line">
+    const open = !compact || !!openCycles[e.key]
+    return <div className={cx('sequence-line', isCycle(e) && 'cycle-heading')} data-open={isCycle(e) && open || undefined}>
       <MoveHandle entry={e} position={position} disabled={!container && entries.length === 1} onChoose={() => setChoosing(e)} />
-      {mobileCycle ? <button id={'edit-block-' + e.key} type="button" className="sequence-open cycle-toggle"
-        aria-expanded={open} aria-controls={'cycle-steps-' + e.key} onClick={() => setCycleOpen(e.key, !open)}>
-        <ChevronRight size={17} aria-hidden />
-        <strong className="sequence-name"><span className="sr-only">Répétition du bloc {i + 1} · </span>{tourLabel(e.repeat)}</strong>
-        <span className="sequence-duration"><span className="sr-only">Durée totale </span>{time(seconds(e))}</span>
-        {issue && <span className="cycle-issue text-red">À corriger</span>}
-      </button> : <EditBlockButton entry={e} position={position} issue={issue} onEdit={edit} />}
+      {isCycle(e) ? <CycleHeader cycle={e} index={i} compact={compact} open={open} issue={issue} maxRepeat={maxRepeat(e)}
+        onActivate={compact ? () => setCycleOpen(e.key, !open) : edit}
+        onRepeat={repeat => setList(entries.toSpliced(i, 1, withRepeat(e, repeat)))} />
+        : <EditBlockButton entry={e} position={position} issue={issue} onEdit={edit} />}
       <Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={17} />} items={[
         ...(mobileCycle ? [{ label: 'Modifier le nombre de tours', icon: <Repeat2 size={17} />, onSelect: edit }] : []),
         { label: 'Insérer avant', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => openAdd(i, container) },
@@ -245,7 +262,7 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
       {panel.type === 'add' && <><p className="mb-3 text-subhead text-label-2">{insertionContext(list, panel.index)}</p>
         <Palette cycle={!!parent} available={Math.floor(remaining / tours(parent))} onPick={phase => insert(phase, panel.index, parent)} /></>}
       {panel.type === 'edit' && editing && <><p className="mb-3 text-footnote text-label-2">{parent ? `Étape ${selectedIndex + 1} du cycle` : `Bloc ${selectedIndex + 1} de la séance`}</p>
-        <BlockFields entry={editing} maxRepeat={maxRepeat}
+        <BlockFields entry={editing} maxRepeat={isCycle(editing) ? maxRepeat(editing) : 1}
           onChange={next => setList(list.toSpliced(selectedIndex, 1, next), parent)}
           errorAt={field => issues.find(issue => JSON.stringify(issue.path) === JSON.stringify([...path(selectedIndex, parent), field]))?.message} /></>}
       {panel.type === 'group' && <><p className="mb-3 text-subhead text-label-2">À partir du bloc {selectedIndex + 1}, choisissez le dernier bloc à répéter.</p>

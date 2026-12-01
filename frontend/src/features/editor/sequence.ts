@@ -36,6 +36,16 @@ export const seconds = (e: Entry) => isCycle(e) ? e.repeat * e.steps.reduce((sum
 export const tours = (cycle?: CycleEntry) => cycle && Number.isInteger(cycle.repeat) && cycle.repeat > 0 ? cycle.repeat : 1
 export const reservedSegments = (entry: Entry) => isCycle(entry) ? tours(entry) * entry.steps.length : 1
 
+export function fieldText(fields: TextFields, label: string, raw?: string) {
+  const next = { ...fields }
+  if (raw === undefined) delete next[label]
+  else next[label] = raw
+  return next
+}
+
+export const withRepeat = (cycle: CycleEntry, repeat: number, raw?: string): CycleEntry =>
+  ({ ...cycle, repeat, fields: fieldText(cycle.fields, 'Répéter', raw) })
+
 // L’index désigne un intervalle dans la liste telle qu’elle apparaît avant le dépôt.
 export type Place = { parent: number | null; index: number }
 export function moveEntry(entries: Entry[], key: number, to: Place): { entries: Entry[]; error?: string } {

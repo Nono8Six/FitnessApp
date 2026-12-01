@@ -1,10 +1,10 @@
 import { ChevronsUpDown, Minus, Plus } from 'lucide-react'
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Menu } from '../../components/Menu'
 import { Group } from '../../components/ui'
 import { clock } from '../../lib/format'
 import { KIND_LABEL, type Step } from '../../lib/workouts'
-import { isCycle, seconds, type Entry, type TextFields } from './sequence'
+import { fieldText, isCycle, seconds, withRepeat, type Entry } from './sequence'
 
 export function MenuRow<T extends string>({ title, label, value, options, empty, onChange }: {
   title: string; label: string; value: T | null; options: Record<T, string>; empty?: string; onChange: (value: T | null) => void
@@ -21,13 +21,23 @@ export function MenuRow<T extends string>({ title, label, value, options, empty,
   </div>
 }
 
+export function NumberNudges({ label, value, min, max, increment, onChange, children }: {
+  label: string; value: number; min: number; max: number; increment: number; onChange: (value: number) => void; children?: ReactNode
+}) {
+  const adjust = (delta: number) => onChange(Math.max(min, Math.min(max, Number(((Number.isFinite(value) ? value : min) + delta).toFixed(4)))))
+  return <div className="block-nudges" role="group" aria-label={label}>
+    <button type="button" disabled={value <= min} aria-label={`Diminuer ${label}`} onClick={() => adjust(-increment)}><Minus size={16} aria-hidden /></button>
+    {children}
+    <button type="button" disabled={value >= max} aria-label={`Augmenter ${label}`} onClick={() => adjust(increment)}><Plus size={16} aria-hidden /></button>
+  </div>
+}
+
 function NumericControl({ label, unit, value, raw, increment, min, max, error, onChange }: {
   label: string; unit: string; value: number; raw?: string; increment: number; min: number; max: number; error?: string
   onChange: (value: number, text?: string) => void
 }) {
   const errorId = useId()
   const formatted = Number.isFinite(value) ? String(Number(value.toFixed(4))).replace('.', ',') : ''
-  const adjust = (delta: number) => onChange(Math.max(min, Math.min(max, Number(((Number.isFinite(value) ? value : min) + delta).toFixed(4)))))
   return <div className="block-parameter">
     <label className="min-w-0 flex-1 text-subhead font-semibold" htmlFor={errorId + '-input'}>{label}</label>
     <div className="block-parameter-value">
@@ -41,24 +51,14 @@ function NumericControl({ label, unit, value, raw, increment, min, max, error, o
         }} />
       <span>{unit}</span>
     </div>
-    <div className="block-nudges">
-      <button type="button" disabled={value <= min} aria-label={`Diminuer ${label}`} onClick={() => adjust(-increment)}><Minus size={16} /></button>
-      <button type="button" disabled={value >= max} aria-label={`Augmenter ${label}`} onClick={() => adjust(increment)}><Plus size={16} /></button>
-    </div>
+    <NumberNudges label={label} value={value} min={min} max={max} increment={increment} onChange={onChange} />
     {error && <p id={errorId} className="w-full text-footnote text-red">{error}</p>}
   </div>
 }
 
-function fieldText(fields: TextFields, label: string, raw?: string) {
-  const next = { ...fields }
-  if (raw === undefined) delete next[label]
-  else next[label] = raw
-  return next
-}
-
 export function BlockFields({ entry, maxRepeat, onChange, errorAt }: { entry: Entry; maxRepeat: number; onChange: (e: Entry) => void; errorAt: (field: string) => string | undefined }) {
   if (isCycle(entry)) {
-    const setCount = (n: number, raw?: string) => onChange({ ...entry, repeat: n, fields: fieldText(entry.fields, 'Répéter', raw) })
+    const setCount = (n: number, raw?: string) => onChange(withRepeat(entry, n, raw))
     const countError = entry.repeat > maxRepeat ? `Ce cycle peut compter jusqu’à ${maxRepeat} tour${maxRepeat > 1 ? 's' : ''} dans cette séance (120 segments maximum).` : errorAt('repeat')
     const total = seconds(entry)
     return <>

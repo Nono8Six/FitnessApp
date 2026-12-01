@@ -113,7 +113,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
       <Segmented label="Éditeur de séance" value={mobileView} onChange={changeView}
         options={[{ value: 'compose', label: 'Composition' }, { value: 'preview', label: 'Aperçu' }]} />
     </div>
-    <fieldset disabled={saving} className="grid min-w-0 gap-5 desk:grid-cols-[minmax(0,1fr)_minmax(260px,380px)] desk:items-start desk:gap-7">
+    <fieldset disabled={saving} className="grid min-w-0 gap-5 desk:grid-cols-[minmax(0,1fr)_clamp(260px,36%,380px)] desk:items-start desk:gap-7">
       <div className={cx('min-w-0 desk:block', mobileView === 'preview' && 'hidden')}>
         <label className="block overflow-hidden rounded-[16px] bg-surface focus-within:ring-1 focus-within:ring-accent">
           <span className="block px-4 pt-3 text-footnote font-semibold text-label-2">Nom de la séance</span>
