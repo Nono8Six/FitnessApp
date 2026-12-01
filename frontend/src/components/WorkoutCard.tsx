@@ -1,11 +1,26 @@
 import { ChevronRight, Flame, Mountain } from 'lucide-react'
 import { ProgrammeMini } from './charts'
 import { RunIcon } from './Icons'
-import { cx, Glyph } from './ui'
+import { Glyph } from './ui'
 import { calories, clock, dec1 } from '../lib/format'
 import { GOALS, LEVELS, type Preview, type WorkoutInput } from '../lib/workouts'
 
-export function WorkoutCard({ data: p, selected = false }: { data: WorkoutInput & Preview; selected?: boolean }) {
+type CardData = WorkoutInput & Preview
+
+function WorkoutLabels({ data, showGoal }: { data: CardData; showGoal: boolean }) {
+  const level = data.level ? LEVELS[data.level] : `${dec1(data.summary.minSpeed)}–${dec1(data.summary.maxSpeed)} km/h`
+  return <p className="num mt-0.5 text-footnote text-label-2">
+    {showGoal && data.goal && <>{GOALS[data.goal]} · </>}{level} · {data.summary.count} segments
+  </p>
+}
+
+export function WorkoutCard({ data: p, selected = false, showChevron = true, showGoal = false, heading: Heading = 'h3' }: {
+  data: CardData
+  selected?: boolean
+  showChevron?: boolean
+  showGoal?: boolean
+  heading?: 'h2' | 'h3'
+}) {
   const energy = calories(p.summary.energy)
   const Icon = p.goal === 'incline' ? Mountain : p.goal === 'calories' ? Flame : RunIcon
   return <>
@@ -13,10 +28,10 @@ export function WorkoutCard({ data: p, selected = false }: { data: WorkoutInput 
       <Glyph size={40}><Icon size={21} /></Glyph>
       <div className="min-w-0 flex-1">
         {selected && <p className="mb-0.5 text-caption font-semibold text-accent">Aujourd’hui</p>}
-        <h3 className="break-words text-headline">{p.name}</h3>
-        <p className="num mt-0.5 text-footnote text-label-2">{p.level ? LEVELS[p.level] : `${dec1(p.summary.minSpeed)}–${dec1(p.summary.maxSpeed)} km/h`} · {p.summary.count} segments</p>
+        <Heading className="break-words text-headline">{p.name}</Heading>
+        <WorkoutLabels data={p} showGoal={showGoal} />
       </div>
-      <ChevronRight size={20} className="shrink-0 text-label-3" />
+      {showChevron && <ChevronRight size={18} aria-hidden className="shrink-0 text-label-2" />}
     </div>
     <ProgrammeMini blocks={p.blocks} height={46} className="mt-3" />
     <dl className="workout-card-stats num">
@@ -25,9 +40,4 @@ export function WorkoutCard({ data: p, selected = false }: { data: WorkoutInput 
       <div><dt>Kcal actives</dt><dd className={energy === null ? 'text-label-3' : 'text-energy'}>{energy ?? '--'}</dd></div>
     </dl>
   </>
-}
-
-export function WorkoutLabels({ data, className }: { data: WorkoutInput; className?: string }) {
-  if (!data.goal && !data.level) return null
-  return <p className={cx('text-subhead text-label-2', className ?? 'mb-4')}>{data.goal && GOALS[data.goal]}{data.goal && data.level && ' · '}{data.level && LEVELS[data.level]}</p>
 }

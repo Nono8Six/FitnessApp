@@ -85,7 +85,7 @@ Formats : virgule décimale, espace insécable avant `:` `?` `%` et à l’inté
 
 | | Téléphone | PC |
 |---|---|---|
-| Principale | Capsule flottante translucide centrée en bas. Aujourd’hui, Planning, Séances, Bilans et Coach. Sur écran étroit, Aujourd’hui reçoit la largeur nécessaire à son libellé. | Barre latérale de 248 px avec les mêmes onglets |
+| Principale | Capsule flottante translucide centrée en bas. Aujourd’hui, Planning, Séances, Bilans et Coach. Sur écran étroit, Aujourd’hui reçoit la largeur nécessaire à son libellé. | Barre latérale de 248 px avec les mêmes onglets et un accès direct aux réglages au-dessus du profil |
 | Profil | Avatar à droite du grand titre, puis feuille de choix | Bas de la barre latérale |
 | Séance en cours | Capsule « Revenir au Direct » au-dessus des onglets avec état, bloc, durée, vitesse et Pause/Reprendre | Même accès dans la barre latérale |
 | Direct | Plein écran avec « Accueil » en haut et commandes en bas | Même retour en haut, commandes en bas |
@@ -100,10 +100,9 @@ L’accueil met en avant la prochaine séance avec un visuel WebP local, puis le
 - **Feuille.** Remonte du bas avec poignée sur téléphone, centrée à 480 px sur PC (640 px pour un aperçu avec graphique). Annuler à gauche, action à droite ou bouton principal dans un pied de feuille fixe. Le titre peut revenir à la ligne et seul le contenu central défile. Échap ferme. Dans une feuille, listes, grilles et cartes passent en `surface-2`.
 - **Segmenté.** Piste `fill-3`, sélection `surface-3`, options de 44 px minimum. Les flèches du clavier changent l’option.
 - **Capsules de filtre.** 44 px minimum, `fill-3` ; la capsule choisie passe en blanc avec texte noir, comme les filtres d’Apple Fitness. Sur téléphone, la rangée défile horizontalement jusqu’au bord ; sur PC, elle passe à la ligne. Libellés courts (« Marche inclinée ») ; les titres de section gardent le nom complet.
-- **Menu déroulant.** Remplace les sélecteurs natifs : capsule ou ligne avec la valeur et un chevron, liste flottante translucide de 220 px minimum, coche à gauche, icône à droite, séparateur épais entre groupes. Flèches, Début/Fin, Échap et clic extérieur ; le focus revient au déclencheur.
+- **Menu déroulant.** Les commandes et filtres de séance utilisent Radix Dropdown Menu. La liste s’adapte à la place disponible et reste dans la feuille active. Les flèches et la frappe par initiale parcourent les options. Échap rend le focus au déclencheur. Les sélecteurs du formulaire d’objectif restent natifs.
 - **Recherche.** Champ de 48 px avec loupe et effacement rond, partagé par Coach et Mes séances.
 - **Repli.** Ligne de liste groupée avec chevron qui pivote (« Comprendre l’estimation », « Pourquoi ce programme ? », « Fraîcheur des mesures ») ; le contenu est fait de lignes libellé / valeur en retrait.
-- **Interrupteur.** 51 × 31 px, vert quand actif.
 - **Stepper.** Valeur saisissable au clavier, avec ses boutons − / + de 44 px. Les erreurs s’affichent en rouge sous la ligne. Enregistrer est désactivé tant qu’une valeur est hors limites.
 - **Grille de mesures.** Cellules `surface` séparées par des filets de 1 px, libellé secondaire et valeur de 26 px colorée. Deux colonnes sur téléphone et dans les panneaux étroits sur PC. Valeur inconnue : `--` en `label-3`.
 - **Carte de séance.** Carte entière cliquable avec chevron : pastille ronde de l’activité (accent sur fond accent à 16 %), nom, mesures colorées, profil compact. Pas de bouton « Voir » redondant.
@@ -119,7 +118,7 @@ L’accueil met en avant la prochaine séance avec un visuel WebP local, puis le
   Pendant une séance, la capsule décrit le contrôle actif et la déconnexion reste désactivée ; l’observation seule n’autorise aucun mouvement.
 - **Explication repliable.** Faits en lignes courtes libellé / valeur, une seule phrase de limite. Jamais de paragraphes.
 - **Consignes du Direct.** Vitesse et pente en deux lignes ; − / + de 44 px encadrent la cible colorée. Vitesse par pas de 0,5 km/h, pente par pas de 0,5 % sur le RUN500 (compatibles avec le pas Bluetooth lu). Les appuis se cumulent sans désactiver les boutons pendant l’ajustement ; la cible demandée s’affiche immédiatement, puis les mesures confirment l’effet. Les changements signalés par la console du tapis actualisent aussi les cibles, la suite et le profil du programme. Une ligne précise l’attente ou la reprise du réglage physique ; les mesures reçues restent distinctes. Commandes de protection accessibles pendant l’application ; réglages désactivés en pause, en observation seule et sans mesures fraîches. Les grandes valeurs gardent un interligne de 1,2, sans marge négative sur le libellé ; le format court en hauteur conserve les deux réglages au-dessus de Pause et Terminer.
-- **Anneau.** Trait de 11 px, piste à 22 %, extrémités arrondies.
+- **Anneau d’objectif.** Diamètre de 48 px, trait de 5 px, piste à 22 % et extrémités arrondies. La période et le résultat chiffré restent lisibles à côté.
 - **Bandeau d’état.** Fond de la couleur de rôle à 15 %, icône et une phrase.
 
 ### Direct pendant la course
@@ -180,7 +179,15 @@ Textes conservés, car chacun porte un fait ou une action :
 
 Interdits : sous-titres marketing, mentions « démonstration » ou « fictif », identifiants techniques (G01…) dans l’interface, signatures, rappels « facultatif », phrases qui répètent une valeur déjà affichée.
 
-## 10. Limites
+## 10. Composition des écrans
+
+- **Aujourd’hui.** Le nom, le démarrage, le détail et les mesures de la séance occupent un même ensemble. La grille de mesures passe à quatre colonnes dès que sa propre largeur le permet. Un objectif chiffré avec un résultat complet associe valeur, cible et anneau.
+- **Éditeur.** Chaque bloc replié affiche son type et ses consignes. Le premier bloc et les blocs ajoutés sont ouverts. Les erreurs restent visibles dans les en-têtes repliés.
+- **Bilans.** L’historique est groupé par mois. Chaque ligne réserve la largeur au nom et précise le jour, l’heure, la durée active, le statut et le ressenti renseigné. Le bilan individuel place le ressenti et la suite du programme avant les options d’export.
+
+Les décisions par composant, les mesures et les parcours vérifiés figurent dans la [revue du 1er décembre 2026](docs/design/REVUE_COMPOSANTS.md).
+
+## 11. Limites
 
 - Mode sombre uniquement. Les jetons sont regroupés pour qu’un thème clair puisse être ajouté sans toucher aux composants.
 - Les parcours web ont été vérifiés dans Chrome aux formats téléphone et PC, et le compagnon Santé sur Android 15 émulé. La lisibilité pendant l’effort, le clavier sur téléphone physique et le rendu Safari iOS restent à vérifier à l’usage.

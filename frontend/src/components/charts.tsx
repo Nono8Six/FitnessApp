@@ -40,7 +40,7 @@ export function Ring({ value, size = 64, stroke = 10, color = 'var(--color-accen
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90" aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeOpacity={0.22} strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeOpacity={v > 0 ? 1 : 0} strokeLinecap="round"
           strokeDasharray={`${c * v} ${c}`} className="transition-[stroke-dasharray] duration-700 ease-ios" />
       </svg>
       {children && <div className="absolute inset-0 grid place-items-center">{children}</div>}
@@ -167,38 +167,6 @@ export function ProgrammeChart({ blocks, className }: {
       </div>
     </>}
   </div>
-}
-
-/* ---------- Week bars ---------- */
-
-export function WeekBars({ days, goalMin = 30, height = 92 }: {
-  days: { letter: string; min: number; future: boolean; today: boolean }[]; goalMin?: number; height?: number
-}) {
-  const [ref, w] = useWidth<HTMLDivElement>()
-  const max = Math.max(goalMin * 1.5, ...days.map((d) => d.min))
-  const plot = height - 20
-  const col = w / days.length
-  const bw = Math.min(18, col * 0.46)
-  return (
-    <div ref={ref} style={{ height }}>
-      {w > 0 && (
-        <svg width={w} height={height} role="img" aria-label={`Minutes par jour : ${days.map((d) => `${d.letter} ${d.min}`).join(', ')}`}>
-          {days.map((d, i) => {
-            const cx = col * i + col / 2
-            const h = d.min ? Math.max(6, (d.min / max) * plot) : 0
-            return (
-              <g key={i}>
-                <rect x={cx - bw / 2} y={plot - (d.min ? h : 4)} width={bw} height={d.min ? h : 4} rx={d.min ? bw / 2.6 : 2}
-                  fill={d.min ? 'var(--color-accent)' : 'rgb(120 120 128 / .32)'} opacity={d.future ? 0.5 : 1} />
-                <text x={cx} y={height - 2} textAnchor="middle" fontSize={11} fontWeight={d.today ? 700 : 500}
-                  fill={d.today ? 'var(--color-label)' : 'var(--color-label-2)'}>{d.letter}</text>
-              </g>
-            )
-          })}
-        </svg>
-      )}
-    </div>
-  )
 }
 
 /* ---------- Time series ---------- */
@@ -462,16 +430,6 @@ export function nearest<T extends Sample>(data: T[], t: number): T | undefined {
     else hi = mid
   }
   return Math.abs(data[lo].t - t) <= Math.abs(data[hi].t - t) ? data[lo] : data[hi]
-}
-
-/** Live-friendly: re-render on an interval without a store. */
-export function useNow(ms = 1000) {
-  const [n, setN] = useState(0)
-  useEffect(() => {
-    const id = setInterval(() => setN((v) => v + 1), ms)
-    return () => clearInterval(id)
-  }, [ms])
-  return n
 }
 
 /* ---------- Compact programme profile ---------- */

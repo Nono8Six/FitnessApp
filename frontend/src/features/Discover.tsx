@@ -1,6 +1,7 @@
 import { ChevronDown, Flame, Gauge, Timer } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Chip, ChipRow, ControlRow, Disclosure, Group, Menu, pillClass, Segmented, Sheet, Stepper } from '../components/ui'
+import { Button, Chip, ChipRow, ControlRow, Disclosure, Group, Segmented, Sheet, Stepper } from '../components/ui'
+import { Menu, pillClass } from '../components/Menu'
 import { WorkoutCard } from '../components/WorkoutCard'
 import { WeightLink, WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/WorkoutSummary'
 import { errorMessage } from '../lib/api'

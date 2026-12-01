@@ -1,5 +1,6 @@
 import { CalendarDays, Pencil, Target } from 'lucide-react'
 import { useState } from 'react'
+import { Ring } from '../components/charts'
 import { CoachIcon } from '../components/Icons'
 import { Disclosure, Group, Row, SectionHeader, Skeleton, Tile } from '../components/ui'
 import { WorkoutError } from '../components/WorkoutSummary'
@@ -36,21 +37,25 @@ function PeriodResult({ period, rule }: { period: GoalPeriod; rule: Tracking }) 
   const incomplete = new Set(period.incomplete_ids)
   const target = rule.target === null ? null : rule.metric === 'sessions' ? number.format(rule.target) : measure(rule.target, rule.metric)
   return <>
-    <div className="px-4 pt-3 pb-2">
-      <p className="text-footnote text-label-2">{rule.period === 'week' ? 'Semaine' : 'Mois'} · {dates.formatRange(new Date(period.start), new Date(period.end))}</p>
-      {qualitative ? <p className="mt-1 text-title3">{metrics.observations}</p>
-        : <p className="num mt-1 text-title2 font-bold">
-          <span className={value === null ? 'text-label-3' : undefined}>{value === null ? '--' : measure(value, rule.metric)}</span>
-          {target && <span className="font-medium text-label-2"> sur {target}</span>}
+    <div className="flex items-center gap-3 border-t border-sep px-4 py-4">
+      {quality === 'complete' && value !== null && rule.target !== null &&
+        <Ring value={value / rule.target} size={48} stroke={5}><Target size={18} aria-hidden className="text-accent" /></Ring>}
+      <div className="min-w-0">
+        <p className="text-footnote text-label-2">{rule.period === 'week' ? 'Semaine' : 'Mois'} · {dates.formatRange(new Date(period.start), new Date(period.end))}</p>
+        {qualitative ? <p className="mt-1 text-title3">{metrics.observations}</p>
+          : <p className="num mt-1 text-title2 font-bold">
+            <span className={value === null ? 'text-label-3' : undefined}>{value === null ? '--' : measure(value, rule.metric)}</span>
+            {target && <span className="font-medium text-label-2"> sur {target}</span>}
+          </p>}
+        {!qualitative && rule.metric !== 'sessions' && <p className="text-footnote text-label-2">
+          {rule.metric === 'continuous_minutes' && rule.min_speed_kmh !== null
+            ? `Plus long passage à ${number.format(rule.min_speed_kmh)} km/h ou plus` : metrics[rule.metric]}
         </p>}
-      {!qualitative && rule.metric !== 'sessions' && <p className="text-footnote text-label-2">
-        {rule.metric === 'continuous_minutes' && rule.min_speed_kmh !== null
-          ? `Plus long passage à ${number.format(rule.min_speed_kmh)} km/h ou plus` : metrics[rule.metric]}
-      </p>}
-      {(quality === 'partial' || quality === 'unavailable') && <p className="mt-2 text-footnote text-orange">
-        {quality === 'partial' ? 'Résultat partiel.' : 'Mesure indisponible.'} {period.quality_note}
-      </p>}
-      {!observations.length && <p className="mt-2 text-footnote text-label-2">Aucune séance retenue sur cette période.</p>}
+        {(quality === 'partial' || quality === 'unavailable') && <p className="mt-2 text-footnote text-orange">
+          {quality === 'partial' ? 'Résultat partiel.' : 'Mesure indisponible.'} {period.quality_note}
+        </p>}
+        {!observations.length && <p className="mt-2 text-footnote text-label-2">Aucune séance retenue sur cette période.</p>}
+      </div>
     </div>
     {observations.length > 0 && <Disclosure key={period.start} defaultOpen={observations.length <= 3}
       title={qualitative ? 'Observations datées' : 'Séances retenues'}>

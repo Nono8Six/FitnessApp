@@ -1,5 +1,5 @@
-import { Check, ChevronRight, Minus, Plus, Search, X } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { ChevronRight, Minus, Plus, Search, X } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -17,6 +17,7 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'lg' | 'md' | 'sm' }) {
   return (
     <button
+      type="button"
       {...rest}
       className={cx(
         'pressable inline-flex items-center justify-center gap-2 font-semibold select-none',
@@ -54,134 +55,21 @@ export function ChipRow({ children, label, className }: { children: ReactNode; l
   )
 }
 
-/* ---------- Pull-down menu ---------- */
-
-export interface MenuItem {
-  label: string
-  icon?: ReactNode
-  /** Défini : l’élément est une option, cochée ou non. */
-  checked?: boolean
-  destructive?: boolean
-  disabled?: boolean
-  onSelect: () => void
-}
-
-/**
- * Menu déroulant iOS : liste flottante translucide, coche à gauche, icône à droite.
- * Rendu en position fixe dans le body pour ne jamais être rogné par un conteneur qui défile.
- */
-export function Menu({ label, button, items, className, align = 'end', disabled }: {
-  label: string
-  button: ReactNode
-  items: (MenuItem | 'separator')[]
-  className?: string
-  align?: 'start' | 'end'
-  disabled?: boolean
-}) {
-  const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{ top: number; left: number; height: number; origin: string }>()
-  const trigger = useRef<HTMLButtonElement>(null)
-  const list = useRef<HTMLDivElement>(null)
-  const menuId = useId()
-  const options = items.some((i) => i !== 'separator' && i.checked !== undefined)
-  const close = (focus = true) => {
-    setOpen(false)
-    setPos(undefined)
-    if (focus) trigger.current?.focus()
-  }
-  useLayoutEffect(() => {
-    if (!open || !trigger.current || !list.current) return
-    const r = trigger.current.getBoundingClientRect()
-    const w = list.current.offsetWidth, h = list.current.offsetHeight
-    const viewport = window.visualViewport
-    const viewTop = viewport?.offsetTop ?? 0
-    const viewBottom = viewTop + (viewport?.height ?? window.innerHeight)
-    const aboveSpace = r.top - viewTop - 14
-    const belowSpace = viewBottom - r.bottom - 14
-    const below = h <= belowSpace || belowSpace >= aboveSpace
-    const height = Math.min(h, Math.max(44, below ? belowSpace : aboveSpace))
-    const left = Math.min(Math.max(8, align === 'end' ? r.right - w : r.left), window.innerWidth - w - 8)
-    setPos({ top: below ? r.bottom + 6 : r.top - height - 6, left, height, origin: `${align === 'end' ? 'right' : 'left'} ${below ? 'top' : 'bottom'}` })
-  }, [open, align])
-  // Le focus attend que la liste soit placée et visible.
-  useEffect(() => {
-    if (!pos || !list.current) return
-    const buttons = [...list.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
-    ;(buttons.find((b) => b.getAttribute('aria-checked') === 'true') ?? buttons[0])?.focus({ preventScroll: true })
-  }, [pos])
-  useEffect(() => {
-    if (!open) return
-    const outside = (e: PointerEvent) => {
-      if (!list.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) close(false)
-    }
-    const dismiss = (e: Event) => { if (!list.current?.contains(e.target as Node)) close(false) }
-    document.addEventListener('pointerdown', outside, true)
-    window.addEventListener('scroll', dismiss, true)
-    window.addEventListener('resize', dismiss)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      window.removeEventListener('scroll', dismiss, true)
-      window.removeEventListener('resize', dismiss)
-    }
-  }, [open])
-  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (e.key === 'Escape') { e.stopPropagation(); close() }
-    else if (e.key === 'Tab') close(false)
-    else if (e.key === 'ArrowDown') buttons[(index + 1) % buttons.length]?.focus()
-    else if (e.key === 'ArrowUp') buttons[(index - 1 + buttons.length) % buttons.length]?.focus()
-    else if (e.key === 'Home') buttons[0]?.focus()
-    else if (e.key === 'End') buttons.at(-1)?.focus()
-    else return
-    if (e.key !== 'Tab') e.preventDefault()
-  }
-  return (
-    <>
-      <button ref={trigger} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-        disabled={disabled} onClick={() => (open ? close() : setOpen(true))} className={className}>
-        {button}
-      </button>
-      {open && createPortal(
-        <div ref={list} id={menuId} role="menu" aria-label={label} onKeyDown={onKey}
-          className="fixed z-[60] max-h-[min(420px,70dvh)] w-max max-w-[min(320px,calc(100vw-16px))] min-w-[220px] overflow-y-auto rounded-[14px] bg-[#2c2c2e]/95 py-1 shadow-[0_12px_48px_rgba(0,0,0,.6),inset_0_0_0_0.5px_rgb(255_255_255/.1)] backdrop-blur-2xl backdrop-saturate-150"
-          style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.height, transformOrigin: pos.origin, animation: 'menu-in 180ms var(--ease-ios) both' } : { top: 0, left: 0, visibility: 'hidden' }}>
-          {items.map((item, i) => item === 'separator'
-            ? <div key={i} role="separator" className="h-2 bg-black/30" />
-            : (
-              <button key={i} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
-                disabled={item.disabled} onClick={() => { close(); item.onSelect() }}
-                className={cx('flex min-h-11 w-full items-center gap-2.5 px-4 py-2 text-left text-body outline-none hover:bg-white/8 focus-visible:bg-white/12 disabled:text-label-3',
-                  item.destructive ? 'text-red' : 'text-label', '[&+&]:shadow-[inset_0_0.5px_0_var(--color-sep)]')}>
-                {options && <span className="-ml-1 grid w-5 shrink-0 place-items-center">{item.checked && <Check size={17} strokeWidth={2.6} />}</span>}
-                <span className="min-w-0 flex-1">{item.label}</span>
-                {item.icon && <span className="-mr-1 grid w-6 shrink-0 place-items-center">{item.icon}</span>}
-              </button>
-            ))}
-        </div>,
-        document.body,
-      )}
-    </>
-  )
-}
-
-/** Déclencheur de menu en capsule : valeur actuelle et chevrons, comme un bouton « pull-down » d’iOS. */
-export const pillClass = 'pressable inline-flex min-h-11 max-w-full items-center gap-2 rounded-[12px] bg-surface px-3 text-subhead font-semibold disabled:text-label-3'
-
 /* ---------- Search field ---------- */
 
 /** Champ de recherche iOS : loupe, 36 px, effacement rond. */
 export function SearchField({ value, onChange, label, placeholder = 'Rechercher', className, maxLength }: {
   value: string; onChange: (v: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number
 }) {
+  const input = useRef<HTMLInputElement>(null)
   return (
     <div className={cx('flex h-12 items-center gap-2.5 rounded-[14px] bg-surface px-3.5 text-label-2 focus-within:ring-1 focus-within:ring-accent', className)}>
       <Search size={17} className="shrink-0" />
-      <input type="search" maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label}
+      <input ref={input} type="search" maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label}
         onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.stopPropagation(); onChange('') } }}
         className="h-full min-w-0 flex-1 bg-transparent text-body text-label outline-none placeholder:text-label-2 focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden" />
       {value && (
-        <button type="button" aria-label="Effacer la recherche" onClick={() => onChange('')}
+        <button type="button" aria-label="Effacer la recherche" onClick={() => { onChange(''); input.current?.focus() }}
           className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-label-2">
           <span className="grid size-[17px] place-items-center rounded-full bg-label-3 text-bg"><X size={12} strokeWidth={3} /></span>
         </button>
@@ -364,31 +252,12 @@ export function Segmented<T extends string>({
   )
 }
 
-/* ---------- Switch ---------- */
-
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={cx('relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-200 ease-ios after:absolute after:inset-x-0 after:-inset-y-2', checked ? 'bg-green' : 'bg-fill')}
-    >
-      <span
-        className="absolute top-[2px] left-[2px] size-[27px] rounded-full bg-white shadow-[0_3px_8px_rgba(0,0,0,.15),0_3px_1px_rgba(0,0,0,.06)] transition-transform duration-300 ease-ios"
-        style={{ transform: checked ? 'translateX(20px)' : 'none' }}
-      />
-    </button>
-  )
-}
-
 /* ---------- Avatar ---------- */
 
 export function Avatar({ initial, size = 34, onClick, label }: { initial: string; size?: number; onClick?: () => void; label?: string }) {
   const disc = (
     <span
-      aria-hidden={onClick ? true : undefined}
+      aria-hidden="true"
       className="grid shrink-0 place-items-center rounded-full bg-[#273021] font-bold text-[#dcf3bc] ring-1 ring-inset ring-white/12"
       style={{ width: size, height: size, fontSize: size * 0.44 }}
     >
@@ -521,42 +390,19 @@ export function Sheet({
   wide?: boolean
 }) {
   const id = useId()
-  const panel = useRef<HTMLDivElement>(null)
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-  useEffect(() => {
-    if (!open) return
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const root = document.getElementById('root')
-    const previousInert = root?.inert ?? false
-    if (root) root.inert = true
-    const focusable = () => [...(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]') ?? [])].filter(node => node.getClientRects().length > 0)
-    ;(focusable()[0] ?? panel.current)?.focus({preventScroll: true})
-    const onKey = (e: KeyboardEvent) => {
-      if (Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== panel.current || (e.target instanceof Element && e.target.closest('[role="menu"]'))) return
-      if (e.key === 'Escape') { e.preventDefault(); closeRef.current() }
-      if (e.key !== 'Tab') return
-      const nodes = focusable()
-      if (!nodes.length) { e.preventDefault(); return }
-      if (e.shiftKey && document.activeElement === nodes[0]) { e.preventDefault(); nodes.at(-1)?.focus() }
-      else if (!e.shiftKey && document.activeElement === nodes.at(-1)) { e.preventDefault(); nodes[0].focus() }
-    }
-    document.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
-      if (root) root.inert = previousInert
-      previousFocus?.focus({ preventScroll: true })
-    }
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const node = dialog.current
+    if (!node || !open) return
+    node.showModal()
+    return () => node.close()
   }, [open])
   if (!open) return null
   return createPortal(
-    <div className="sheet-overlay fixed inset-0 z-50 flex items-end justify-center desk:items-center">
-      <div className="animate-fade absolute inset-0 bg-black/70" onClick={onClose} />
-      <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? id : undefined}
-        className={cx('sheet-panel animate-sheet relative flex w-full min-w-0 flex-col overflow-hidden rounded-t-[24px] bg-surface desk:rounded-[22px]',
+    <dialog ref={dialog} aria-labelledby={title ? id : undefined} aria-modal="true"
+      onCancel={event => { event.preventDefault(); onClose() }} className="sheet-overlay">
+      <div className="sheet-backdrop" onClick={onClose} />
+      <div className={cx('sheet-panel animate-sheet relative flex w-full min-w-0 flex-col overflow-hidden rounded-t-[24px] bg-surface desk:rounded-[22px]',
         wide ? 'desk:max-w-[640px]' : 'desk:max-w-[480px]')}>
         <div className="shrink-0 px-4 pb-1">
           <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-label-3 desk:hidden" />
@@ -574,7 +420,7 @@ export function Sheet({
           </div>
         )}
       </div>
-    </div>,
+    </dialog>,
     document.body,
   )
 }
@@ -642,7 +488,7 @@ export function Glyph({ children, size = 44, color = 'var(--color-accent)' }: { 
 /** Chargement : la forme du contenu attendu, sans texte décoratif. */
 export function Skeleton({ label, cards = 1 }: { label: string; cards?: number }) {
   return (
-    <div role="status" className="grid gap-3 desk:grid-cols-2 desk:gap-4">
+    <div role="status" className={cx('grid gap-3', cards > 1 && 'desk:grid-cols-2 desk:gap-4')}>
       <span className="sr-only">{label}</span>
       {Array.from({ length: cards }, (_, i) => (
         <div key={i} aria-hidden className="animate-pulse rounded-[22px] bg-surface p-5">

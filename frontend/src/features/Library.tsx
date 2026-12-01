@@ -2,7 +2,8 @@ import { ChevronDown, FileUp, Pencil, Plus, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { LibraryIcon } from '../components/Icons'
 import { Page } from '../components/Shell'
-import { Button, Glyph, Menu, pillClass, SearchField, Segmented } from '../components/ui'
+import { Button, Glyph, SearchField, Segmented } from '../components/ui'
+import { Menu, pillClass } from '../components/Menu'
 import { WorkoutCard } from '../components/WorkoutCard'
 import { WeightLink, WorkoutError, WorkoutLoading } from '../components/WorkoutSummary'
 import { href, navigate } from '../lib/router'
@@ -34,8 +35,8 @@ export function Library({ profile, initialView = 'discover', onImport }: {
   const needle = q.trim().toLocaleLowerCase('fr')
   const list = state.status === 'ok' ? state.data.workouts.filter(p => p.name.toLocaleLowerCase('fr').includes(needle)
     && (!goal || p.goal === goal) && (!level || p.level === level)) : []
-  const create = <Menu label="Créer une séance" className="pressable grid size-11 place-items-center rounded-full bg-accent text-on-accent"
-    button={<Plus size={20} strokeWidth={2.6} />}
+  const create = <Menu label="Créer une séance" className="pressable inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-full bg-accent text-on-accent desk:px-4"
+    button={<><Plus size={20} strokeWidth={2.6} /><span className="hidden text-subhead font-semibold desk:inline">Créer une séance</span></>}
     items={[
       { label: 'Créer avec ChatGPT', icon: <Sparkles size={18} />, onSelect: () => navigate(href.coachCreate) },
       { label: 'Nouvelle séance', icon: <Pencil size={17} />, onSelect: () => navigate(href.newWorkout) },
@@ -56,15 +57,20 @@ export function Library({ profile, initialView = 'discover', onImport }: {
             <Button type="button" variant="gray" size="md" onClick={() => setImportOpen(true)}><FileUp size={17} />Importer depuis Foulée</Button>
           </div>
         </section> : <>
-          <SearchField value={q} onChange={setQ} label="Rechercher une séance" className="mb-3 desk:max-w-[400px]" maxLength={80} />
-          <div className="mb-5 flex flex-wrap gap-2">
-            <FilterMenu label="Objectif" all="Tous les objectifs" value={goal} options={GOAL_SHORT} onChange={setGoal} />
-            <FilterMenu label="Niveau" all="Tous les niveaux" value={level} options={LEVELS} onChange={setLevel} />
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <SearchField value={q} onChange={setQ} label="Rechercher une séance" className="w-full desk:w-[320px]" maxLength={80} />
+            <div className="flex flex-wrap gap-2">
+              <FilterMenu label="Objectif" all="Tous les objectifs" value={goal} options={GOAL_SHORT} onChange={setGoal} />
+              <FilterMenu label="Niveau" all="Tous les niveaux" value={level} options={LEVELS} onChange={setLevel} />
+            </div>
           </div>
+          <p role="status" className="mb-3 text-footnote font-medium text-label-2">
+            {list.length} séance{list.length > 1 ? 's' : ''}{q || goal || level ? ' correspondant aux filtres' : list.length > 1 ? ' enregistrées' : ' enregistrée'}
+          </p>
           {state.data.workouts[0].summary.energy.weight_kg === null && <WeightLink className="mb-3" />}
           <div className="grid gap-3 desk:grid-cols-2 desk:gap-4">{list.map(p => <a key={p.id} href={href.workout(p.id)}
             className="pressable flex min-w-0 flex-col rounded-[22px] bg-surface p-4 desk:p-5 desk:hover:bg-[#232325]">
-            <WorkoutCard data={p} selected={state.data.selected_id === p.id} />
+            <WorkoutCard heading="h2" data={p} selected={state.data.selected_id === p.id} />
             <p className="mt-3 text-footnote text-label-2">{p.goal ? `${GOALS[p.goal]} · ` : ''}{origin(p)}</p>
           </a>)}</div>
           {!list.length && <div className="py-10 text-center">

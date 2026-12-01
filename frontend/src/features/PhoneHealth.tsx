@@ -83,13 +83,13 @@ export function PhoneHealth({ profile, data }: { profile: { id: string; name: st
   }
 
   return <section className="mt-5 space-y-1" aria-label="Enregistrement sur le téléphone">
-    {!data ? <Group header="Santé sur ce téléphone">
-      <Row title={matches ? 'Enregistrement configuré' : 'Configurer l’enregistrement'} onClick={configure}
+    {!data ? <Group header={device ? 'Santé sur ce téléphone' : 'Santé sur téléphone'}>
+      <Row title={matches ? 'Enregistrement configuré' : device ? 'Configurer l’enregistrement' : 'Configurer mon téléphone'} onClick={configure}
         leading={<Tile color="var(--color-energy)"><Heart size={18} /></Tile>} subtitle={matches ? `${profile.name} · ${destination}` : 'Activité et calories à enregistrer'} />
     </Group> : issue ? <p className="text-footnote text-label-2">{issue}</p> : href && !(device === 'iphone' && attempted)
       ? <a className={actionStyle} href={href} onClick={markLaunch}><Heart size={18} aria-hidden="true" />Enregistrer la séance</a>
-      : !matches && <Button className="w-full" onClick={configure}>
-          <Heart size={18} aria-hidden="true" />Configurer l’enregistrement Santé
+      : !matches && <Button variant="gray" className="w-full" onClick={configure}>
+          <Heart size={18} aria-hidden="true" />{device ? 'Configurer l’enregistrement Santé' : 'Configurer mon téléphone'}
         </Button>}
     {data && matches && !issue && <div className="flex flex-wrap items-center justify-between gap-x-2">
       <span className="text-footnote text-label-2">{profile.name} · {destination} · {setup.activity === 'Running' ? 'Course' : 'Marche'}{data.metrics.energy.movement_ambiguous && ` · estimation ${setup.calories === 'low' ? 'basse' : 'haute'}`}</span>

@@ -1,9 +1,11 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown, Minus, Plus, Repeat as RepeatIcon, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Minus, Plus, Repeat as RepeatIcon, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Page } from '../components/Shell'
-import { Button, cx, Group, Menu, StatGrid } from '../components/ui'
+import { Button, cx, Group, StatGrid } from '../components/ui'
+import { Menu } from '../components/Menu'
 import { WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/WorkoutSummary'
 import { errorMessage } from '../lib/api'
+import { clock, dec1 } from '../lib/format'
 import { href, navigate } from '../lib/router'
 import { GOALS, LEVELS, isHard, isRepeat, KIND_LABEL, readWorkout, saveWorkout, usePreview, type Goal, type Level, type Item, type LoadState, type Step, type Workout, type WorkoutInput } from '../lib/workouts'
 import { acceptWorkoutProposal, readWorkoutProposal, type WorkoutProposal } from '../lib/coach'
@@ -71,7 +73,7 @@ function StepFields({ value, onChange, errorAt }: { value: Step; onChange: (valu
 }
 
 let nextKey = 0
-const entry = (value: Item) => ({ key: ++nextKey, value })
+const entry = (value: Item, initiallyOpen = true) => ({ key: ++nextKey, value, initiallyOpen })
 const newStep = (): Step => ({ kind: 'steady', sec: 300, speed: 5, incline: 0 })
 
 function EditorForm({ profile, source, proposal, imported }: { profile: string; source?: Workout; proposal?: WorkoutProposal; imported?: WorkoutInput }) {
@@ -79,7 +81,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
   const [name, setName] = useState(initial?.name ?? '')
   const [goal, setGoal] = useState<Goal | null>(initial?.goal ?? null)
   const [level, setLevel] = useState<Level | null>(initial?.level ?? null)
-  const [entries, setEntries] = useState(() => (initial?.items ?? [newStep()]).map(entry))
+  const [entries, setEntries] = useState(() => (initial?.items ?? [newStep()]).map((item, index) => entry(item, index === 0)))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const mounted = useRef(true)
@@ -113,7 +115,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
       setError(errorMessage(e)); setSaving(false)
     }
   }
-  return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : 'Séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
+  return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier la séance' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : 'Séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
     trailing={<button className="pressable h-11 text-headline text-accent disabled:text-label-3" disabled={saving || preview.status !== 'ok' || (!dirty && !proposal)}
       onClick={() => void save()}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>}>
     <fieldset disabled={saving} className="grid min-w-0 gap-7 desk:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] desk:items-start">
@@ -129,13 +131,22 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
           <MenuRow title="Niveau" label="Niveau de la séance" value={level} options={LEVELS} empty="Non renseigné" onChange={setLevel} />
         </Group>
       </div>
-      <div className="grid min-w-0 gap-5 desk:col-start-1 desk:row-start-2">
-        {entries.map(({ key, value: item }, i) => <section key={key} aria-label={`Bloc ${i + 1}`}>
-          <div className="mb-1 flex items-center justify-between gap-2 pl-4">
-            <h2 className="flex min-w-0 items-center gap-2 text-footnote text-label-2 uppercase">
-              <span aria-hidden className={cx('h-3.5 w-1 shrink-0 rounded-full', isRepeat(item) ? 'bg-label-2' : isHard(item.kind) ? 'bg-accent' : 'bg-[#636366]')} />
-              <span className="truncate">{i + 1} · {isRepeat(item) ? `Répéter ${Number.isFinite(item.repeat) ? item.repeat : '--'} fois` : KIND_LABEL[item.kind]}</span>
-            </h2>
+      <div className="grid min-w-0 content-start gap-2 desk:col-start-1 desk:row-start-2">
+        <h2 className="mb-1 text-title2">Blocs <span className="text-subhead text-label-2">{entries.length}</span></h2>
+        {entries.map(({ key, value: item, initiallyOpen }, i) => <details key={key} open={initiallyOpen} className="editor-block group rounded-[16px] bg-surface">
+          <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
+            <span className="num grid size-8 shrink-0 place-items-center rounded-lg bg-fill-3 text-footnote font-semibold">{i + 1}</span>
+            <span className="min-w-0 flex-1">
+              <strong className="block text-subhead">{isRepeat(item) ? `Répéter ${Number.isFinite(item.repeat) ? item.repeat : '—'} fois` : KIND_LABEL[item.kind]}</strong>
+              <span className="num text-footnote text-label-2">{isRepeat(item) ? `${item.steps.length} bloc${item.steps.length > 1 ? 's' : ''} par répétition`
+                : [Number.isFinite(item.sec) ? clock(item.sec) : '—', `${Number.isFinite(item.speed) ? dec1(item.speed) : '—'} km/h`, `${Number.isFinite(item.incline) ? dec1(item.incline) : '—'} %`].join(' · ')}</span>
+              {preview.status === 'error' && preview.issues?.some(issue => issue.path[0] === 'items' && issue.path[1] === i) &&
+                <span className="block text-footnote text-red">Bloc à corriger</span>}
+            </span>
+            <ChevronDown size={18} aria-hidden className="shrink-0 text-label-2 group-open:rotate-180" />
+          </summary>
+          <div className="flex items-center justify-between border-t border-sep px-4">
+            <span className="text-footnote text-label-2">Bloc {i + 1}</span>
             <div className="flex shrink-0">
               <button aria-label={`Monter le bloc ${i + 1}`} disabled={i === 0} onClick={() => move(i, -1)} className="grid size-11 place-items-center text-label-2 disabled:text-label-3"><ArrowUp size={17} /></button>
               <button aria-label={`Descendre le bloc ${i + 1}`} disabled={i === entries.length - 1} onClick={() => move(i, 1)} className="grid size-11 place-items-center text-label-2 disabled:text-label-3"><ArrowDown size={17} /></button>
@@ -157,7 +168,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
               </div>
             </> : <StepFields value={item} errorAt={field => errorAt(['items', i, field])} onChange={value => update(i, value)} />}
           </div>
-        </section>)}
+        </details>)}
         <div className="grid grid-cols-2 gap-3">
           <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry(newStep())])}><Plus size={18} />Bloc</Button>
           <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry({ repeat: 3, steps: [newStep(), { kind: 'recover', sec: 60, speed: 4, incline: 0 }] })])}><RepeatIcon size={18} />Répétition</Button>

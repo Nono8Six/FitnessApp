@@ -4,7 +4,7 @@ import { Button, Sheet } from '../components/ui'
 import { ApiError, errorMessage } from '../lib/api'
 import { metrics, saveGoal, suggestGoal, type GoalAdvice, type Metric, type Tracking, type TrainingGoal } from '../lib/goals'
 
-const fieldClass = 'block min-h-12 w-full min-w-0 rounded-[12px] bg-surface-2 px-3.5 py-3 text-[16px] leading-snug text-label placeholder:text-label-3 disabled:text-label-2'
+const fieldClass = 'block min-h-12 w-full min-w-0 rounded-[12px] bg-surface-2 px-3.5 py-3 text-[16px] leading-snug text-label placeholder:text-label-2 disabled:text-label-2'
 const labelClass = 'mb-2 block text-subhead font-semibold text-label'
 
 export function GoalEditor({ profile, goal, close, saved, reload }: {
@@ -135,7 +135,7 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
             </select>
           </label>
           {metric && <>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 min-[380px]:grid-cols-2">
               {metric !== 'observations' && <label><span className={labelClass}>
                 {metric === 'sessions' ? 'Séances visées' : metric.endsWith('_km') ? 'Cible (km)' : 'Cible (min)'}
               </span>
@@ -153,9 +153,9 @@ export function GoalEditor({ profile, goal, close, saved, reload }: {
                 onChange={e => setSpeed(e.target.value)} />
               <span className="mt-2 block text-footnote text-label-2">Le calcul retient le plus long passage mesuré à cette vitesse ou au-dessus. Une pause ou un manque de mesures coupe le passage.</span>
             </label>}
-            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={shortened}
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 shrink-0 accent-accent" checked={shortened}
               onChange={e => setShortened(e.target.checked)} />Inclure les séances écourtées</label>
-            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={unplanned}
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 shrink-0 accent-accent" checked={unplanned}
               onChange={e => setUnplanned(e.target.checked)} />Inclure les séances hors programme</label>
           </>}
         </div>

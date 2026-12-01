@@ -101,7 +101,7 @@ export function WeekDays({ days, sessions, selected, today, onSelect }: {
       const entries = byDay.get(day) ?? []
       return <button key={day} type="button" className="planning-week-day pressable" data-day={day} data-status={entries[0]?.status}
         aria-current={day === today ? 'date' : undefined} aria-pressed={day === selected} tabIndex={day === selected ? 0 : -1}
-        aria-label={dateLabel(day, entries)} onClick={() => onSelect(day, true)}
+        aria-description={dateLabel(day, entries)} onClick={() => onSelect(day, true)}
         onKeyDown={event => {
           const target = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: 6 }[event.key]
           const next = target === undefined ? undefined : days[target]
@@ -110,7 +110,7 @@ export function WeekDays({ days, sessions, selected, today, onSelect }: {
           onSelect(next, false)
           event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-day="${next}"]`)?.focus()
         }}>
-        <span className="planning-week-day-inner" aria-hidden>
+        <span className="planning-week-day-inner">
           <span>{shortDays[index]}</span>
           <span className="planning-date num">{Number(day.slice(-2))}</span>
           <CalendarMarks entries={entries} />

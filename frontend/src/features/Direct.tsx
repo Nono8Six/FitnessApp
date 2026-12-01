@@ -258,7 +258,7 @@ export function Direct() {
   const [view, setView] = useState<'graph' | 'data'>('graph')
   const [toolsOpen, setToolsOpen] = useState(false)
   const [tool, setTool] = useState<'adjust' | 'program' | 'history' | 'device'>('adjust')
-  useEffect(() => { window.scrollTo(0, 0) }, [])
+  useEffect(() => { window.scrollTo(0, 0); document.title = 'Direct · Fitness' }, [])
   const speed = currentMeasurement(e, 'speed_kmh'), incline = currentMeasurement(e, 'incline_pct')
   const available = e.status === 'live' && (e.now - e.receivedAt) < 5000
   const blocks = useMemo(() => s?.workout?.blocks.map((b, i) => ({ ...b, ...s.targets[i] })) ?? [], [s?.workout, s?.targets])

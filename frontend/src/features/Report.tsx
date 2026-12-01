@@ -57,7 +57,7 @@ function Feeling({ profile, data, onSaved }: { profile: string; data: Recording;
       {saved !== null && <button type="button" disabled={state === 'saving'} onClick={() => void save(null)} className="pressable mt-2 min-h-11 text-subhead text-label-2">Effacer le ressenti</button>}
     </div>}
     <p role={state === 'error' ? 'alert' : 'status'} className={cx('min-h-[18px] text-footnote', state === 'error' ? 'text-red' : state === 'saved' ? 'text-green' : 'text-label-2')}>
-      {state === 'saving' ? 'Enregistrement…' : state === 'saved' ? 'Enregistré' : state === 'error' ? error : !data.closed ? 'Disponible après la clôture' : saved === null ? 'Non renseigné · facultatif' : ''}
+      {state === 'saving' ? 'Enregistrement…' : state === 'saved' ? 'Enregistré' : state === 'error' ? error : !data.closed ? 'Disponible après la clôture' : saved === null ? 'Non renseigné' : ''}
     </p>
     {state === 'error' && <Button variant="gray" className="mt-3 w-full" onClick={() => void save(value)}>Réessayer</Button>}
   </section>
@@ -208,7 +208,6 @@ export function Report({ profile, id }: { profile: string; id: string }) {
           ]} />
           {m.energy.movement_ambiguous && calories(m.energy) && <p className="mt-2 px-1 text-footnote text-label-2">Deux estimations selon marche ou course · voir Calories estimées</p>}
           {(m.distance_quality === 'partial' || (m.coverage.energy !== null && m.coverage.energy < .99) || (m.coverage.speed !== null && m.coverage.speed < .99)) && <p className="mt-2 px-1 text-footnote text-orange">Mesures partielles · voir Données et qualité</p>}
-          {data.id === id && data.profile.id === profile && <PhoneHealth key={`sante:${profile}:${id}`} profile={data.profile} data={data} />}
           <Feeling key={`feeling:${profile}:${data.id}`} profile={profile} data={data} onSaved={(feeling, at) => {
             setData(current => current?.id === data.id && current.profile.id === profile
               ? { ...current, feeling, feeling_updated_at: at } : current)
@@ -217,6 +216,7 @@ export function Report({ profile, id }: { profile: string; id: string }) {
             <Row href={href.planningReport(data.id)} title="Préparer la suite"
               subtitle="Le coach tient compte de ce bilan et de ton ressenti." />
           </Group>}
+          {data.id === id && data.profile.id === profile && <PhoneHealth key={`sante:${profile}:${id}`} profile={data.profile} data={data} />}
           {data.id === id && data.profile.id === profile && <Disclosure key={`${profile}:${data.id}`} title="Autres méthodes d’export" className="mt-5">
             <FitnessSyncerExport data={data} />
             <AppleHealthExport data={data} />

@@ -313,7 +313,7 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
             {turns.items.map(turn => <article key={turn.id} className="mb-9">
               <div className="flex flex-col items-end">
                 <UserMessage text={turn.user_text} />
-                <time dateTime={turn.created_at} className="mt-1 mr-1 text-caption2 text-label-3">{date(turn.created_at)}</time>
+                <time dateTime={turn.created_at} className="mt-1 mr-1 text-caption2 text-label-2">{date(turn.created_at)}</time>
               </div>
               <div className="mt-4">
                 <p className="mb-2 flex items-center gap-2 text-footnote font-semibold text-label-2">
@@ -368,7 +368,7 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
           </>}
         <div ref={end} className="h-3 scroll-mb-64" />
         <div className="coach-composer">
-          {below && <button onClick={() => { follow.current = true; setBelow(false); end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }) }}
+          {below && <button onClick={() => { follow.current = true; setBelow(false); end.current?.scrollIntoView({ block: 'end', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }) }}
             className="pressable mx-auto mb-2 flex min-h-11 items-center gap-2 rounded-full bg-surface-2 px-4 text-subhead shadow-[0_4px_16px_rgba(0,0,0,.5)]"><ArrowDown size={16} />Dernière réponse</button>}
           {notice && <div role="status" className="animate-fade mx-auto mb-2 flex w-fit max-w-full items-center gap-3 rounded-full bg-surface-2 py-1 pr-1 pl-4 text-subhead shadow-[0_4px_16px_rgba(0,0,0,.5)]">
             {notice.text}
@@ -382,7 +382,7 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
               value={draft} onChange={e => changeDraft(e.target.value)} onKeyDown={e => {
                 if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
                 if (e.ctrlKey || e.metaKey || finePointer()) { e.preventDefault(); if (!sendDisabled) void send() }
-              }} className="max-h-[min(184px,25dvh)] min-h-9 min-w-0 flex-1 resize-none self-center overscroll-contain bg-transparent py-1.5 text-body outline-none placeholder:text-label-3 focus-visible:outline-none" />
+              }} className="max-h-[min(184px,25dvh)] min-h-9 min-w-0 flex-1 resize-none self-center overscroll-contain bg-transparent py-1.5 text-body outline-none placeholder:text-label-2 focus-visible:outline-none" />
             <button type="button" aria-label="Agrandir la saisie" title="Agrandir la saisie" aria-haspopup="dialog" disabled={locked}
               className="pressable grid size-11 shrink-0 place-items-center rounded-full text-label-2 hover:bg-fill-4 disabled:text-label-3"
               onClick={() => setExpanded(true)}><Maximize2 size={18} /></button>
@@ -406,7 +406,7 @@ export function Coach({ profile, target, conversationId, createWorkout, progress
           if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.nativeEvent.isComposing) return
           e.preventDefault()
           if (!sendDisabled) void send()
-        }} className="block h-[min(52dvh,460px)] w-full resize-none overscroll-contain rounded-[12px] bg-surface-2 px-4 py-3 text-body placeholder:text-label-3" />
+        }} className="block h-[min(52dvh,460px)] w-full resize-none overscroll-contain rounded-[12px] bg-surface-2 px-4 py-3 text-body placeholder:text-label-2" />
       <p id="coach-expanded-count" className={cx('mt-2 px-1 text-footnote', draftTooLong ? 'text-red' : 'text-label-2')}>{draftWarning || draftCount}</p>
     </Sheet>
     <Sheet open={history} onClose={() => setHistory(false)} title="Conversations" trailing={<button className="h-11 min-w-11 text-headline text-accent" onClick={() => setHistory(false)}>OK</button>}>

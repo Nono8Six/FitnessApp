@@ -57,14 +57,6 @@ export function CoachIcon(p: P) {
   )
 }
 
-export function LiveIcon(p: P) {
-  return (
-    <Svg {...p} strokeWidth={p.active ? 2.4 : 2}>
-      <path d="M2.5 12h4l2.5-6.5 5 13 2.5-6.5h5" />
-    </Svg>
-  )
-}
-
 /** Treadmill runner glyph. */
 export function RunIcon(p: P) {
   return (

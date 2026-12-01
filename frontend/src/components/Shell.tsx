@@ -243,6 +243,7 @@ export function Page({
   showAvatar?: boolean
   children: ReactNode
 }) {
+  useEffect(() => { document.title = title === 'Fitness' ? title : `${title} · Fitness` }, [title])
   const scrolled = useScrolled(back ? 30 : 44)
   const width = 'page-inset max-w-[680px] desk:max-w-[1180px]'
   const rootPage = !back && !trailing
@@ -329,10 +330,10 @@ function SidebarProfile() {
   const current = useCurrentProfile()
   if (!current) return null
   return (
-    <button type="button" onClick={showProfiles} aria-label={`Profil : ${current.name}`}
-      className="mt-auto flex h-12 items-center gap-2.5 rounded-[10px] px-2 text-left hover:bg-fill-4">
+    <button type="button" onClick={showProfiles}
+      className="flex h-12 items-center gap-2.5 rounded-[10px] px-2 text-left hover:bg-fill-4">
       <Avatar initial={initial(current)} size={30} />
-      <span className="min-w-0 flex-1 truncate text-subhead font-medium">{current.name}</span>
+      <span className="min-w-0 flex-1 truncate text-subhead font-medium"><span className="sr-only">Changer de profil, </span>{current.name}</span>
       <ChevronsUpDown size={16} className="text-label-3" />
     </button>
   )
@@ -348,7 +349,7 @@ function Sidebar({ route }: { route: Route }) {
           return (
             <a key={key} href={to} aria-current={active ? 'page' : undefined}
               className={cx('flex h-11 items-center gap-2.5 rounded-[8px] px-2.5 text-subhead font-medium transition-colors',
-                active ? 'bg-fill-3 text-label' : 'text-label-2 hover:bg-fill-4 hover:text-label')}>
+                active ? 'bg-accent/10 text-accent' : 'text-label-2 hover:bg-fill-4 hover:text-label')}>
               <Icon size={19} className={active ? 'text-accent' : ''} />
               {label}
             </a>
@@ -356,7 +357,13 @@ function Sidebar({ route }: { route: Route }) {
         })}
       </nav>
       <Activity desktop />
-      <SidebarProfile />
+      <div className="mt-auto grid border-t border-sep pt-2">
+        <a href={href.settings} aria-current={route.name === 'settings' ? 'page' : undefined}
+          className="flex min-h-11 items-center gap-2.5 rounded-[8px] px-2.5 text-subhead text-label-2 hover:bg-fill-4 aria-[current=page]:bg-fill-3 aria-[current=page]:text-accent">
+          <SettingsIcon size={19} aria-hidden />Réglages
+        </a>
+        <SidebarProfile />
+      </div>
     </aside>
   )
 }

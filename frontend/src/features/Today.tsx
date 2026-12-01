@@ -27,29 +27,34 @@ export function Today({ profile }: { profile: string }) {
     : selected ? href.workout(selected.id) : href.library
   const sessionAction = planned?.status === 'in_progress' ? 'Revenir au Direct'
     : planned?.report ? 'Voir le bilan' : planned ? 'Voir dans le planning' : selected ? 'Voir les détails' : 'Choisir une séance'
+  const heading = planned && planned.status !== 'planned' ? 'Séance du jour'
+    : planned || selected ? 'Prochaine séance' : 'Séance du jour'
   return <Page title="Aujourd’hui" subtitle={today}>
     <div className="today-layout">
-      <section aria-label="Prochaine séance">
+      <section aria-label={heading}>
         {planning.state.status === 'loading' || !planned && state.status === 'loading' ? <WorkoutLoading />
           : !planned && state.status === 'error' ? <WorkoutError message={state.message} retry={reload} />
           : <>
-            <div className="today-cover">
-              <h2 className="flex items-center gap-2 text-footnote font-semibold"><RunIcon size={20} className="text-accent" />{planned || selected ? 'Prochaine séance' : 'Séance du jour'}</h2>
-              <div className="today-cover-content">
-                <h3>{planned?.name ?? selected?.name ?? 'Aucune séance prévue aujourd’hui'}</h3>
-                <a href={sessionLink} className={selected ? 'today-detail-link' : 'today-choose'}>
-                  {sessionAction}<ArrowRight size={17} aria-hidden />
-                </a>
+            <div className="today-session">
+              <div className="today-cover">
+                <h2 className="flex items-center gap-2 text-footnote font-semibold"><RunIcon size={20} className="text-accent" />{heading}</h2>
+                <div className="today-cover-content">
+                  <h3>{planned?.name ?? selected?.name ?? 'Aucune séance prévue aujourd’hui'}</h3>
+                  <div className="today-actions">
+                    {selected && <StartButton profile={profile} workout={selected} />}
+                    <a href={sessionLink} className={selected ? 'today-detail-link' : 'today-choose'}>
+                      {sessionAction}<ArrowRight size={17} aria-hidden />
+                    </a>
+                  </div>
+                </div>
               </div>
-            </div>
-            {selected && <>
-              <StartButton profile={profile} workout={selected} className="mt-3 w-full" />
-              <div className="mt-6"><SectionHeader title="Programme" action={planned ? undefined : 'Changer'} href={href.library} />
+              {selected && <div className="today-programme">
+                <SectionHeader title="Programme" action={planned ? undefined : 'Changer'} href={href.myWorkouts} />
                 <StatGrid stats={workoutStats(selected.summary)} compact />
-                <ProgrammeMini blocks={selected.blocks} height={48} className="mt-3" />
-              </div>
-              {selected.summary.energy.weight_kg === null && <WeightLink className="mt-3" />}
-            </>}
+                <ProgrammeMini blocks={selected.blocks} height={38} className="mt-3" />
+              </div>}
+            </div>
+            {selected && selected.summary.energy.weight_kg === null && <WeightLink className="mt-3" />}
           </>}
       </section>
       <div className="grid min-w-0 content-start gap-7">
