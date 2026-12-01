@@ -8,7 +8,7 @@ import { errorMessage } from '../lib/api'
 import { calories, clock, dec1, dec2 } from '../lib/format'
 import { href } from '../lib/router'
 import { phaseLabel, useExecution, type Phase } from '../lib/execution'
-import { readRecording, recordingDate, recordingLabel, saveFeeling, type Recording, type RecordedEvent } from '../lib/recordings'
+import { readSummary, recordingEvents, recordingDate, recordingLabel, saveFeeling, type Recording, type RecordedEvent } from '../lib/recordings'
 import { AppleHealthExport } from './AppleHealthExport'
 import { FitnessSyncerExport } from './FitnessSyncerExport'
 import { PhoneHealth } from './PhoneHealth'
@@ -63,17 +63,29 @@ function Feeling({ profile, data, onSaved }: { profile: string; data: Recording;
   </section>
 }
 
-function Curves({ data }: { data: Recording }) {
+function Curves({ data: summary }: { data: Recording }) {
+  const [detail, setDetail] = useState<Recording>(), [wanted, want] = useState(false)
+  const [detailError, setDetailError] = useState(''), [retry, again] = useState(0)
+  const data = detail?.persisted_seq === summary.persisted_seq ? detail : summary
+  const reduced = (data.sample_count ?? data.samples.length) > data.samples.length
+  useEffect(() => {
+    if (!wanted || !reduced) return
+    let current = true
+    setDetailError('')
+    readSummary(summary.profile.id, summary.id, 0).then(value => { if (current) setDetail(value) })
+      .catch(e => { if (current) setDetailError(errorMessage(e)) })
+    return () => { current = false }
+  }, [wanted, reduced, summary.profile.id, summary.id, summary.persisted_seq, retry])
   const [cursor, setCursor] = useState<number | null>(null), [windowS, setWindowS] = useState(0), [end, setEnd] = useState(data.metrics.wall_s)
   const wall = Math.max(1, data.metrics.wall_s), x1 = Math.max(1, Math.min(wall, end)), x0 = windowS ? Math.max(0, x1 - windowS) : 0
   const point = cursor === null ? undefined : nearest(data.samples, cursor)
-  const selected = point && Math.abs(point.t - cursor!) <= 1.5 ? point : undefined
+  const selected = !reduced && point && Math.abs(point.t - cursor!) <= 1.5 ? point : undefined
   const gaps = useMemo(() => {
     const ranges: [number, number][] = []
     let start: number | undefined
     for (let i = 0; i < data.samples.length; i++) {
       const p = data.samples[i], previous = data.samples[i - 1]
-      if (previous && p.t - previous.t > 2) ranges.push([previous.t, p.t])
+      if (previous && p.break_before) ranges.push([previous.t, p.t])
       if (p.speed === null || p.incline === null) start ??= p.t
       else if (start !== undefined) { ranges.push([start, p.t]); start = undefined }
     }
@@ -85,19 +97,20 @@ function Curves({ data }: { data: Recording }) {
       sec: e.data.label === 'paused' ? Math.max(0, (data.events.find(next => next.kind === 'phase' && next.t > e.t)?.t ?? wall) - e.t) : undefined,
       color: e.kind === 'adjustment' ? color('incline') : e.kind === 'interruption' || e.data.label === 'unknown' ? color('red') : e.data.label === 'running' ? color('green') : color('time') })), [data.events, wall])
   const speedCeiling = useMemo(() => Math.max(4, Math.ceil(data.samples.reduce((max, s) => Math.max(max, s.speed ?? 0, s.applied_speed ?? 0), 0) / 2) * 2), [data.samples])
+  const plotGap = reduced ? Infinity : 2
   const speed: Series[] = useMemo(() => [
-    { key: 'speed', data: data.samples, value: s => s.speed, color: color('speed'), area: true, width: 2.5, maxGap: 2 },
-    { key: 'target', data: data.samples, value: s => 'applied_speed' in s ? s.applied_speed as number | null : null, color: 'rgb(255 255 255 / .6)', dash: '4 4', step: true, maxGap: 2 },
-  ], [data.samples])
+    { key: 'speed', data: data.samples, value: s => s.speed, color: color('speed'), area: true, width: 2.5, maxGap: plotGap },
+    { key: 'target', data: data.samples, value: s => 'applied_speed' in s ? s.applied_speed as number | null : null, color: 'rgb(255 255 255 / .6)', dash: '4 4', step: true, maxGap: plotGap },
+  ], [data.samples, plotGap])
   const incline: Series[] = useMemo(() => [
-    { key: 'incline', data: data.samples, value: s => s.incline, color: color('incline'), step: true, maxGap: 2 },
-    { key: 'target_incline', data: data.samples, value: s => 'applied_incline' in s ? s.applied_incline as number | null : null, color: 'rgb(255 255 255 / .6)', dash: '4 4', step: true, maxGap: 2 },
-  ], [data.samples])
+    { key: 'incline', data: data.samples, value: s => s.incline, color: color('incline'), step: true, maxGap: plotGap },
+    { key: 'target_incline', data: data.samples, value: s => 'applied_incline' in s ? s.applied_incline as number | null : null, color: 'rgb(255 255 255 / .6)', dash: '4 4', step: true, maxGap: plotGap },
+  ], [data.samples, plotGap])
   return <section aria-label="Courbes de la séance" className="report-curves">
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <h2 className="text-title3">Vitesse et pente</h2>
       <Segmented className="w-32" label="Fenêtre des courbes" value={windowS ? 'window' : 'all'} options={[{ value: 'all', label: 'Séance' }, { value: 'window', label: '5 min' }]}
-        onChange={v => { setWindowS(v === 'window' ? 300 : 0); setEnd(wall); setCursor(null) }} />
+        onChange={v => { if (v === 'window') want(true); setWindowS(v === 'window' ? 300 : 0); setEnd(wall); setCursor(null) }} />
     </div>
     <div className="report-readout" aria-live="polite">
       <div className="min-w-0 flex-1">
@@ -106,14 +119,15 @@ function Curves({ data }: { data: Recording }) {
           <span className="num text-speed">{cursor === null ? 'Vitesse' : measured(selected?.speed ?? null, 'km/h')}</span>
           <span className="num text-incline">{cursor === null ? 'Pente' : measured(selected?.incline ?? null, '%')}</span>
           {selected && <span className="num text-label-2">Consigne {measured(selected.applied_speed, 'km/h')} · {measured(selected.applied_incline, '%')}</span>}
-          {cursor !== null && !selected && <span className="text-orange">Aucune mesure à cet instant</span>}
+          {cursor !== null && !selected && !reduced && <span className="text-orange">Aucune mesure à cet instant</span>}
         </div>
       </div>
       {cursor !== null && <button aria-label="Effacer la lecture" onClick={() => setCursor(null)} className="pressable grid size-11 shrink-0 place-items-center rounded-full bg-fill-3"><X size={17} /></button>}
     </div>
+    {wanted && reduced && (detailError ? <WorkoutError message={detailError} retry={() => again(n => n + 1)} /> : <p className="text-footnote text-label-2" role="status">Chargement des mesures détaillées…</p>)}
     {data.samples.length === 0 ? <p className="py-12 text-center text-subhead text-label-2">Aucune mesure conservée</p> : <>
-      <TimeChart series={speed} x0={x0} x1={x1} y0={0} y1={speedCeiling} height={184} unit="km/h" label="Vitesse mesurée et consigne" gaps={gaps} markers={markers} cursor={cursor} onCursor={setCursor} />
-      <div className="mt-2"><TimeChart series={incline} x0={x0} x1={x1} y0={0} y1={10} height={120} unit="%" label="Pente mesurée et consigne" gaps={gaps} markers={markers} cursor={cursor} onCursor={setCursor} /></div>
+      <TimeChart series={speed} x0={x0} x1={x1} y0={0} y1={speedCeiling} height={184} unit="km/h" label="Vitesse mesurée et consigne" gaps={gaps} markers={markers} cursor={reduced ? null : cursor} onCursor={t => { if (t !== null) want(true); setCursor(t) }} />
+      <div className="mt-2"><TimeChart series={incline} x0={x0} x1={x1} y0={0} y1={10} height={120} unit="%" label="Pente mesurée et consigne" gaps={gaps} markers={markers} cursor={reduced ? null : cursor} onCursor={t => { if (t !== null) want(true); setCursor(t) }} /></div>
       {windowS > 0 && <div className="mt-3 flex items-center justify-between gap-2">
         <button disabled={x0 === 0} onClick={() => { setEnd(Math.max(windowS, end - windowS)); setCursor(null) }} className="pressable min-h-11 text-subhead text-accent disabled:text-label-3">Précédent</button>
         <span className="num text-footnote text-label-2">{clock(x0)} – {clock(x1)}</span>
@@ -150,8 +164,30 @@ function Blocks({ data }: { data: Recording }) {
   </section>
 }
 
+function EventLog({ data }: { data: Recording }) {
+  const [offset, setOffset] = useState<number | null>(null), [next, setNext] = useState<number | null>(null)
+  const [items, setItems] = useState<RecordedEvent[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (offset === null) return
+    let current = true
+    setBusy(true); setError('')
+    recordingEvents(data.profile.id, data.id, offset).then(page => {
+      if (current) { setItems(previous => [...previous.slice(0, offset), ...page.items]); setNext(page.next) }
+    }).catch(e => { if (current) setError(errorMessage(e)) }).finally(() => { if (current) setBusy(false) })
+    return () => { current = false }
+  }, [data.profile.id, data.id, data.event_count, offset, attempt])
+  return <Disclosure title={`Événements · ${data.event_count ?? 0}`} onToggle={opened => { if (opened && offset === null) setOffset(0) }}>
+    <ol>{items.map((event, i) => <li key={i} className="report-event"><time className="num shrink-0 text-footnote text-label-2">{clock(event.t)}</time><span className="min-w-0 break-words text-footnote">{eventLabel(event)}</span></li>)}</ol>
+    {busy && <Skeleton label="Chargement des événements" />}
+    {error && <WorkoutError message={error} retry={() => retry(n => n + 1)} />}
+    {!busy && !error && !data.event_count && <p className="px-4 pb-4 text-subhead text-label-2">Aucun événement enregistré.</p>}
+    {!busy && !error && next !== null && <button onClick={() => setOffset(next)} className="pressable min-h-11 w-full text-subhead text-accent">Événements suivants</button>}
+  </Disclosure>
+}
+
 function Details({ data }: { data: Recording }) {
-  const m = data.metrics, [eventCount, setEventCount] = useState(30)
+  const m = data.metrics
   return <div className="grid gap-3">
     <Disclosure title="Données et qualité"><Facts rows={[
       ['Durée totale', clock(m.wall_s)], ['Pauses', clock(m.pause_s)], ['Durée prévue', clock(data.workout.summary.sec)],
@@ -169,9 +205,7 @@ function Details({ data }: { data: Recording }) {
       ['Durée exploitable', clock(m.valid_s.energy)], ['Couverture', percent(m.coverage.energy)],
       ['Total avec repos', calories(m.energy, true) === null ? '--' : `${calories(m.energy, true)} kcal`],
     ]} /><p className="px-4 pt-2 pb-4 text-footnote text-label-2">{m.energy.active_kcal === null ? data.profile.weight_kg === null ? 'Poids absent au départ : aucune estimation pour cette séance.' : m.energy.movement_ambiguous ? 'Deux estimations selon marche ou course : cette plage ne garantit pas votre dépense réelle.' : 'Mesures insuffisantes : aucune estimation.' : 'Estimation de locomotion sur les mesures valides, pas une mesure physiologique.'}{m.coverage.energy !== null && m.coverage.energy < .99 && ' Couverture partielle : les intervalles absents ne sont pas estimés.'}{m.energy.outside_range && ' Vitesses hors des plages usuelles du calcul : estimation moins sûre.'}</p></Disclosure>
-    <Disclosure title={`Événements · ${data.events.length}`}><ol>{data.events.slice(0, eventCount).map((event, i) => <li key={i} className="report-event"><time className="num shrink-0 text-footnote text-label-2">{clock(event.t)}</time><span className="min-w-0 break-words text-footnote">{eventLabel(event)}</span></li>)}</ol>
-      {data.events.length > eventCount && <button onClick={() => setEventCount(n => n + 50)} className="pressable min-h-11 w-full text-subhead text-accent">Événements suivants</button>}
-    </Disclosure>
+    <EventLog data={data} />
   </div>
 }
 
@@ -182,7 +216,7 @@ export function Report({ profile, id }: { profile: string; id: string }) {
     let active = true, timer: number | undefined
     const load = async () => {
       try {
-        const next = await readRecording(profile, id)
+        const next = await readSummary(profile, id)
         if (active) { setData(next); setError(''); if (!next.closed) timer = window.setTimeout(load, 2000) }
       } catch (e) { if (active) setError(errorMessage(e)) }
     }
@@ -200,6 +234,7 @@ export function Report({ profile, id }: { profile: string; id: string }) {
         <div className="report-summary">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-subhead"><StatusLabel tone={data.phase === 'completed' ? 'green' : data.phase === 'interrupted' || data.phase === 'unknown' ? 'orange' : 'gray'}>{recordingLabel(data.phase)}</StatusLabel><span className="text-footnote text-label-2">Version {data.workout.version}</span></div>
           <div className={cx('report-duration', clock(m.active_s).length > 6 && 'is-long', clock(m.active_s).length > 8 && 'is-very-long')}><Metric label="Durée active" value={clock(m.active_s)} color={color('time')} size="lg" /></div>
+          {m.active_s + 1 < data.workout.summary.sec && <p className="num mb-4 text-subhead text-label-2">sur {clock(data.workout.summary.sec)} prévues · {Math.round(100 * m.active_s / data.workout.summary.sec)} % réalisés</p>}
           <StatGrid compact stats={[
             { label: 'Distance', value: m.distance_m === null ? null : dec2(m.distance_m / 1000), unit: 'km', color: color('distance') },
             { label: 'Kcal actives', value: calories(m.energy), unit: 'kcal', color: color('energy') },
@@ -213,8 +248,9 @@ export function Report({ profile, id }: { profile: string; id: string }) {
               ? { ...current, feeling, feeling_updated_at: at } : current)
           }} />
           {!unresolved && data.closed && m.active_s > 0 && <Group className="mt-4">
-            <Row href={href.planningReport(data.id)} title="Préparer la suite"
-              subtitle="Le coach tient compte de ce bilan et de ton ressenti." />
+            <Row href={data.has_plan ? href.planningReport(data.id) : href.coachReport(data.id)} title={data.has_plan ? "Revoir mon programme" : "Discuter de cette séance"}
+              subtitle={data.has_plan ? "Examiner les ajustements proposés à partir de ce bilan." : "Ouvrir le coach avec ce bilan et ton ressenti."} />
+            {!data.has_plan && <Row href={href.prepareProgramme} title="Préparer mon programme" />}
           </Group>}
           {data.id === id && data.profile.id === profile && <PhoneHealth key={`sante:${profile}:${id}`} profile={data.profile} data={data} />}
           {data.id === id && data.profile.id === profile && <Disclosure key={`${profile}:${data.id}`} title="Autres méthodes d’export" className="mt-5">

@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 
 /** Les routes apparaissent avec la brique qui construit leur écran. */
 export type Route = { name: 'today' } | { name: 'settings'; treadmill?: boolean } | { name: 'direct' } | { name: 'test' }
-  | { name: 'coach'; conversationId?: string; target?: { workout_id: string; version: number }; createWorkout?: boolean; goalAction?: 'define' | 'progress' }
+  | { name: 'coach'; reportId?: string; conversationId?: string; target?: { workout_id: string; version: number }; createWorkout?: boolean; goalAction?: 'define' | 'progress' }
   | { name: 'library'; view?: 'discover' | 'mine' } | { name: 'editor'; id?: string; proposalId?: string; fromFoulee?: boolean }
   | { name: 'workout'; id: string; version?: number }
   | { name: 'recordings'; workoutId?: string } | { name: 'report'; id: string }
-  | { name: 'planning'; week?: string; day?: string; report?: string; prepare?: boolean; view?: 'month'; month?: string }
+  | { name: 'planning'; activity?: string; week?: string; day?: string; report?: string; prepare?: boolean; view?: 'month'; month?: string }
   | { name: 'fouleeTransfer'; query: string }
 
 export function parse(hash: string): Route {
@@ -18,6 +18,8 @@ export function parse(hash: string): Route {
   if (report) return { name: 'report', id: report[1] }
   if (hash === href.planning) return { name: 'planning' }
   if (hash === href.prepareProgramme) return { name: 'planning', prepare: true }
+  const outdoor = /^#\/planning\?semaine=(\d{4}-\d{2}-\d{2})&jour=(\d{4}-\d{2}-\d{2})&sortie=([a-f0-9]{32})$/.exec(hash)
+  if (outdoor) return { name: 'planning', week: outdoor[1], day: outdoor[2], activity: outdoor[3] }
   const week = /^#\/planning\?semaine=(\d{4}-\d{2}-\d{2})(?:&jour=(\d{4}-\d{2}-\d{2}))?$/.exec(hash)
   if (week) return { name: 'planning', week: week[1], day: week[2] }
   if (hash === href.planningMonth()) return { name: 'planning', view: 'month' }
@@ -34,6 +36,8 @@ export function parse(hash: string): Route {
   if (hash === href.coachCreate) return { name: 'coach', createWorkout: true }
   if (hash === href.coachProgress) return { name: 'coach', goalAction: 'progress' }
   if (hash === href.coachGoal) return { name: 'coach', goalAction: 'define' }
+  const source = /^#\/coach\?bilan=([a-f0-9]{32})$/.exec(hash)
+  if (source) return { name: 'coach', reportId: source[1] }
   const coach = /^#\/coach\?conversation=([a-f0-9]{32})$/.exec(hash)
   if (coach) return { name: 'coach', conversationId: coach[1] }
   const adjust = /^#\/coach\?workout=([a-f0-9]{32})&version=([1-9]\d*)$/.exec(hash)
@@ -63,9 +67,11 @@ export const href = {
   prepareProgramme: '#/planning?preparer=programme',
   planningWeek: (week: string, day?: string) => `#/planning?semaine=${week}${day ? `&jour=${day}` : ''}`,
   planningMonth: (month?: string, day?: string) => month ? `#/planning?mois=${month}${day ? `&jour=${day}` : ''}` : '#/planning?vue=mois',
+  outdoor: (week: string, day: string, id: string) => `#/planning?semaine=${week}&jour=${day}&sortie=${id}`,
   planningReport: (id: string) => `#/planning?bilan=${id}`,
   workoutReports: (id: string) => `#/bilans?seance=${id}`,
   coach: '#/coach',
+  coachReport: (id: string) => `#/coach?bilan=${id}`,
   library: '#/seances',
   myWorkouts: '#/seances?vue=mes',
   coachCreate: '#/coach?creer=seance',

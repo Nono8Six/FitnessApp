@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, isRecord } from './api'
 import { isItem, isWorkout, type Item, type Workout } from './workouts'
-import { isGoal, readGoalProgress, type TrainingGoal } from './goals'
+import { isGoal, readGoalProgress, readTrend, type TrainingGoal } from './goals'
 
 export type Venue = 'treadmill' | 'outdoor'
 export interface Availability { weekdays: number[]; minutes: number; venue: Venue | 'both'; baseline: string }
@@ -23,6 +23,9 @@ export interface CalendarEntry extends SessionSpec {
 export interface PlanEntry extends CalendarEntry { workout: Workout | null }
 export type CalendarItem = Pick<CalendarEntry, 'id' | 'day' | 'name' | 'status'>
 export interface CalendarActivity extends CalendarItem {
+  venue?: 'outdoor'
+  distance_km?: number | null
+  revision?: number
   status: 'done' | 'shortened'
   time: string
   active_s: number
@@ -73,6 +76,8 @@ const isEntry = (v: unknown): v is PlanEntry => isRecord(v) && isCalendarEntry(v
 const hasHistory = (v: Record<string, unknown>) => Array.isArray(v.history)
   && v.history.every(item => isRecord(item) && hasDay(item.day) && typeof item.id === 'string' && typeof item.name === 'string'
     && (item.status === 'done' || item.status === 'shortened') && typeof item.active_s === 'number'
+    && (item.venue === undefined || item.venue === 'outdoor' && Number.isInteger(item.revision)
+      && (item.distance_km == null || typeof item.distance_km === 'number' && item.distance_km > 0))
     && typeof item.time === 'string' && (item.feeling === null || typeof item.feeling === 'number'))
 const isMonth = (v: unknown): v is ScheduleMonth => isRecord(v) && hasDay(v.today) && typeof v.month === 'string'
   && /^\d{4}-\d{2}$/.test(v.month) && Array.isArray(v.sessions) && v.sessions.every(isCalendarEntry) && hasHistory(v)
@@ -101,6 +106,10 @@ export const acceptSchedule = (profile: string, week: string, id: string, placem
   api(`${path(profile)}/${week}/accept`, { method: 'POST', body: { id, placements }, validate: isSchedule, timeout: 30_000 })
 export const saveOutdoor = (profile: string, week: string, id: string, revision: number, values: ManualReport) =>
   api(`${path(profile)}/${week}/outdoor/${id}`, { method: 'PATCH', body: { ...values, revision }, validate: isSchedule })
+
+export const saveActivity = (profile: string, id: string, values: ManualReport & {
+  day: string; name: string; revision: number; linked_id: string | null
+}) => api(`${path(profile)}/activities/${id}`, { method: 'PUT', body: values, validate: isSchedule })
 
 type State<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ok'; data: T }
 function useScheduleRead<T>(profile: string, period: string | undefined, read: (profile: string, period?: string) => Promise<T>) {
@@ -131,6 +140,8 @@ export const useSchedule = (profile: string, week?: string) => useScheduleRead(p
 export const useScheduleMonth = (profile: string, month?: string) => useScheduleRead(profile, month, readScheduleMonth)
 // Un changement de jour relance la lecture. Le serveur fixe les bornes civiles.
 export const useGoalProgress = (profile: string, today: string) => useScheduleRead(profile, today, readGoalProgress)
+
+export const useTrend = (profile: string, today: string) => useScheduleRead(profile, today, readTrend)
 
 const dayFormatter = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 const weekdayFormatter = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })

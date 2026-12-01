@@ -35,7 +35,9 @@ export function CalendarMarks({ entries }: { entries: CalendarItem[] }) {
 export function ActivityMeta({ activity }: { activity: CalendarActivity }) {
   return <span className="planning-meta">
     <span className="text-yellow num"><span className="sr-only">Durée </span>{clock(activity.active_s)}</span>
-    <span className="num">à {activity.time}</span>
+    {activity.venue === 'outdoor' ? <><span>Dehors · hors programme</span>
+      {activity.distance_km != null && <span>{activity.distance_km.toLocaleString('fr-FR')} km</span>}</>
+      : <span className="num">à {activity.time}</span>}
     <PlanningStatus status={activity.status} />
   </span>
 }

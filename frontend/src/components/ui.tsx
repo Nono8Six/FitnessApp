@@ -81,9 +81,9 @@ export function SearchField({ value, onChange, label, placeholder = 'Rechercher'
 /* ---------- Disclosure ---------- */
 
 /** Détail repliable, avec chevron qui pivote ; fond de liste groupée (plus clair dans une feuille). */
-export function Disclosure({ title, children, className, defaultOpen }: { title: ReactNode; children: ReactNode; className?: string; defaultOpen?: boolean }) {
+export function Disclosure({ title, children, className, defaultOpen, onToggle }: { title: ReactNode; children: ReactNode; className?: string; defaultOpen?: boolean; onToggle?: (open: boolean) => void }) {
   return (
-    <details open={defaultOpen} className={cx('group group-bg overflow-hidden rounded-[12px] bg-surface', className)}>
+    <details onToggle={onToggle && (event => onToggle(event.currentTarget.open))} open={defaultOpen} className={cx('group group-bg overflow-hidden rounded-[12px] bg-surface', className)}>
       <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-body select-none [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">{title}</span>
         <ChevronRight size={18} strokeWidth={2.4} className="shrink-0 text-label-3 transition-transform duration-300 ease-ios group-open:rotate-90" />

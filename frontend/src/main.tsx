@@ -56,7 +56,7 @@ function App() {
       if (route.name === 'coach') navigate(href.coach)
       if (route.name === 'editor' || route.name === 'workout') navigate(href.library)
       if (route.name === 'report' || (route.name === 'recordings' && route.workoutId)) navigate(href.recordings)
-      if (route.name === 'planning' && route.report) navigate(href.planning)
+      if (route.name === 'planning' && (route.report || route.activity)) navigate(href.planning)
     }
     previousProfile.current = profile?.id
   }, [profile?.id, route.name])
@@ -80,8 +80,8 @@ function App() {
             : route.name === 'workout' ? <Workout profile={profile.id} id={route.id} requestedVersion={route.version} />
             : route.name === 'report' ? <Report profile={profile.id} id={route.id} />
             : route.name === 'recordings' ? <Reports profile={profile.id} workoutId={route.workoutId} />
-            : route.name === 'planning' ? <Planning profile={profile.id} week={route.week} day={route.day} report={route.report} prepare={route.prepare} view={route.view} month={route.month} />
-            : route.name === 'coach' ? <Coach profile={profile.id} target={route.target} conversationId={route.conversationId} createWorkout={route.createWorkout} goalAction={route.goalAction} />
+            : route.name === 'planning' ? <Planning profile={profile.id} week={route.week} day={route.day} activity={route.activity} report={route.report} prepare={route.prepare} view={route.view} month={route.month} />
+            : route.name === 'coach' ? <Coach profile={profile.id} reportId={route.reportId} target={route.target} conversationId={route.conversationId} createWorkout={route.createWorkout} goalAction={route.goalAction} />
             : <Today profile={profile.id} />}
         </Suspense>
       </ScreenBoundary>

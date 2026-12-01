@@ -1,4 +1,5 @@
 import logging
+from typing import Literal
 from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException, Request, Query
@@ -40,9 +41,17 @@ def list_recordings(profile_id: str, request: Request, after: str | None = Query
 
 
 @router.get("/{session_id}")
-def read(profile_id: str, session_id: str, request: Request):
+def read(profile_id: str, session_id: str, request: Request, view: Literal["full", "summary", "brief"] = "full", width: int = Query(0, ge=0, le=1600)):
     with transaction(request) as session:
-        return service.read(session, profile_id, session_id)
+        if view == "brief":
+            return service.brief(service.owned(session, profile_id, session_id))
+        return service.read(session, profile_id, session_id, compact=view == "summary", width=width)
+
+
+@router.get("/{session_id}/events")
+def events(profile_id: str, session_id: str, request: Request, offset: int = Query(0, ge=0)):
+    with transaction(request) as session:
+        return service.event_page(session, service.owned(session, profile_id, session_id), offset)
 
 
 @router.patch("/{session_id}/feeling")

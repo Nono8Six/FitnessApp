@@ -199,7 +199,7 @@ function segments(data: Sample[], value: (s: Sample) => number | null, x: (t: nu
   let prev: Sample | null = null
   for (const s of data) {
     const v = value(s)
-    if (v === null || (prev && s.t - prev.t > maxGap)) {
+    if (v === null || s.break_before || (prev && s.t - prev.t > maxGap)) {
       if (cur.length) segs.push(cur)
       cur = []
       prev = v === null ? null : prev

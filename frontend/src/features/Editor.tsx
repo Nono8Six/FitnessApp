@@ -1,22 +1,29 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Minus, Plus, Repeat as RepeatIcon, Sparkles, Trash2 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { Page } from '../components/Shell'
 import { Button, cx, Group, StatGrid } from '../components/ui'
 import { Menu } from '../components/Menu'
 import { WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/WorkoutSummary'
-import { errorMessage } from '../lib/api'
+import { errorMessage, isRecord } from '../lib/api'
 import { clock, dec1 } from '../lib/format'
 import { href, navigate } from '../lib/router'
 import { GOALS, LEVELS, isWorkoutInput, isHard, isRepeat, KIND_LABEL, readWorkout, saveWorkout, usePreview, type Goal, type Level, type Item, type LoadState, type Step, type Workout, type WorkoutInput } from '../lib/workouts'
 import { acceptWorkoutProposal, readWorkoutProposal, type WorkoutProposal } from '../lib/coach'
 import { WorkoutDifferences } from '../components/WorkoutProposal'
 
+type TextFields = Record<string, string>
+const FieldDraft = createContext<{ fields: TextFields; remember: (key: string, value: string | null) => void } | null>(null)
+
 /** Le texte saisi reste visible, même invalide. Aucun retour silencieux à l'ancienne valeur. */
-function NumberField({ value, onChange, step, label, unit, error }: {
+function NumberField({ value, onChange, step, label, unit, error, prefix = '' }: {
+  prefix?: string
   value: number; onChange: (value: number) => void; step: number; label: string; unit: string; error?: string
 }) {
   const errorId = useId()
-  const [draft, setDraft] = useState<string | null>(null)
+  const context = useContext(FieldDraft)
+  const fieldKey = prefix + label
+  const draft = context?.fields[fieldKey]
+  const setDraft = (text: string | null) => context?.remember(fieldKey, text)
   const formatted = Number.isFinite(value) ? String(Number(value.toFixed(4))).replace('.', ',') : ''
   const adjust = (delta: number) => {
     setDraft(null)
@@ -27,13 +34,13 @@ function NumberField({ value, onChange, step, label, unit, error }: {
       <span className="min-w-0 flex-1 text-body">{label}</span>
       <label className="flex shrink-0 items-baseline gap-1">
         <input aria-label={`${label} (${unit})`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} inputMode="decimal" value={draft ?? formatted}
-          onFocus={e => { setDraft(formatted); e.target.select() }}
+          onFocus={e => e.target.select()}
           onChange={e => {
             const text = e.target.value
             setDraft(text)
             onChange(text.trim() && /^\d*(?:[.,]\d*)?$/.test(text) ? Number(text.replace(',', '.')) : NaN)
           }}
-          onBlur={() => { if (Number.isFinite(value)) setDraft(null) }}
+          onBlur={() => { if (Number.isFinite(value) && draft === formatted) setDraft(null) }}
           className={cx('num h-11 w-14 rounded-[8px] bg-transparent text-right text-body font-semibold outline-none focus:bg-fill-3', !!error && 'text-red')} />
         <span className="w-9 text-subhead text-label-2">{unit}</span>
       </label>
@@ -63,20 +70,22 @@ function MenuRow<T extends string>({ title, label, value, options, empty, onChan
   </div>
 }
 
-function StepFields({ value, onChange, errorAt }: { value: Step; onChange: (value: Step) => void; errorAt: (field: string) => string | undefined }) {
+function StepFields({ value, onChange, errorAt, prefix = '' }: { prefix?: string; value: Step; onChange: (value: Step) => void; errorAt: (field: string) => string | undefined }) {
   return <>
     <MenuRow title="Type" label="Type de bloc" value={value.kind} options={KIND_LABEL} onChange={kind => kind && onChange({ ...value, kind, movement: null })} />
-    <NumberField label="Durée" unit="min" step={0.5} value={value.sec / 60} error={errorAt('sec')} onChange={v => onChange({ ...value, sec: Number((v * 60).toFixed(4)) })} />
-    <NumberField label="Vitesse" unit="km/h" step={0.5} value={value.speed} error={errorAt('speed')} onChange={v => onChange({ ...value, speed: v, movement: null })} />
-    <NumberField label="Pente" unit="%" step={0.5} value={value.incline} error={errorAt('incline')} onChange={v => onChange({ ...value, incline: v })} />
+    <NumberField prefix={prefix} label="Durée" unit="min" step={0.5} value={value.sec / 60} error={errorAt('sec')} onChange={v => onChange({ ...value, sec: Number((v * 60).toFixed(4)) })} />
+    <NumberField prefix={prefix} label="Vitesse" unit="km/h" step={0.5} value={value.speed} error={errorAt('speed')} onChange={v => onChange({ ...value, speed: v, movement: null })} />
+    <NumberField prefix={prefix} label="Pente" unit="%" step={0.5} value={value.incline} error={errorAt('incline')} onChange={v => onChange({ ...value, incline: v })} />
   </>
 }
 
 let nextKey = 0
-const entry = (value: Item, initiallyOpen = true) => ({ key: ++nextKey, value, initiallyOpen })
+const entry = (value: Item, initiallyOpen = true, fields: TextFields = {}) => ({ key: ++nextKey, value, initiallyOpen, fields })
 const newStep = (): Step => ({ kind: 'steady', sec: 300, speed: 5, incline: 0 })
 
-const drafts = new Map<string, WorkoutInput>()
+type SavedDraft = { workout: WorkoutInput; fields: TextFields[] }
+const drafts = new Map<string, SavedDraft>()
+const numericFields = new Set(['sec', 'speed', 'incline', 'repeat'])
 
 function readDraft(key: string) {
   const local = drafts.get(key)
@@ -84,15 +93,19 @@ function readDraft(key: string) {
   try {
     const raw = sessionStorage.getItem(key)
     const value: unknown = raw && JSON.parse(raw)
-    if (isWorkoutInput(value)) return value
+    if (isWorkoutInput(value)) return { workout: value, fields: [] }
+    if (raw && isRecord(value) && Array.isArray(value.fields) && value.fields.every(f => isRecord(f) && Object.values(f).every(t => typeof t === 'string'))) {
+      const revive = (replacement: number) => JSON.parse(raw, (k, v) => numericFields.has(k) && v === 'invalide' ? replacement : v)
+      if (isWorkoutInput(revive(0).workout)) return { workout: revive(NaN).workout as WorkoutInput, fields: value.fields as TextFields[] }
+    }
   } catch (error) { console.warn('Lecture du brouillon indisponible', error) }
 }
 
-function keepDraft(key: string, value?: WorkoutInput) {
+function keepDraft(key: string, value?: SavedDraft) {
   if (value) drafts.set(key, value)
   else drafts.delete(key)
   try {
-    if (value) sessionStorage.setItem(key, JSON.stringify(value))
+    if (value) sessionStorage.setItem(key, JSON.stringify(value, (k, v) => numericFields.has(k) && Number.isNaN(v) ? 'invalide' : v))
     else sessionStorage.removeItem(key)
   } catch (error) { console.warn('Le brouillon reste disponible dans cette page', error) }
 }
@@ -101,11 +114,11 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
   const initial = proposal?.workout ?? source ?? imported
   const key = `fitness.editor.${location.pathname}.${profile}.${source ? source.id + '.' + source.version : proposal?.id ?? (imported ? 'import.' + JSON.stringify(imported) : 'new')}`
   const [restored] = useState(() => readDraft(key))
-  const starting = restored ?? initial
+  const starting = restored?.workout ?? initial
   const [name, setName] = useState(starting?.name ?? '')
   const [goal, setGoal] = useState<Goal | null>(starting?.goal ?? null)
   const [level, setLevel] = useState<Level | null>(starting?.level ?? null)
-  const [entries, setEntries] = useState(() => (starting?.items ?? [newStep()]).map((item, index) => entry(item, index === 0)))
+  const [entries, setEntries] = useState(() => (starting?.items ?? [newStep()]).map((item, index) => entry(item, index === 0, restored?.fields[index])))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const mounted = useRef(true)
@@ -117,7 +130,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
   const inlineError = (path: (string | number)[]) => (path.length === 1 && path[0] === 'name')
     || (path[0] === 'items' && ((path.length === 3 && ['sec', 'speed', 'incline', 'repeat'].includes(String(path[2])))
       || (path.length === 5 && path[2] === 'steps' && ['sec', 'speed', 'incline'].includes(String(path[4])))))
-  const dirty = !!imported || JSON.stringify(input) !== JSON.stringify(initial ? { name: initial.name, items: initial.items, goal: initial.goal ?? null, level: initial.level ?? null } : { name: '', items: [newStep()], goal: null, level: null })
+  const dirty = !!imported || entries.some(e => Object.keys(e.fields).length > 0) || JSON.stringify(input) !== JSON.stringify(initial ? { name: initial.name, items: initial.items, goal: initial.goal ?? null, level: initial.level ?? null } : { name: '', items: [newStep()], goal: null, level: null })
   useEffect(() => {
     if (!dirty) return
     const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -125,13 +138,25 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty])
   useEffect(() => {
-    keepDraft(key, dirty ? { name, items: entries.map(e => e.value), goal, level } : undefined)
+    keepDraft(key, dirty ? { workout: { name, items: entries.map(e => e.value), goal, level }, fields: entries.map(e => e.fields) } : undefined)
   }, [key, name, entries, goal, level, dirty])
   const discard = () => {
     keepDraft(key)
     navigate(proposal ? href.coachConversation(proposal.conversation_id) : href.myWorkouts)
   }
-  const update = (index: number, value: Item) => setEntries(list => list.map((e, i) => i === index ? { ...e, value } : e))
+  const rememberField = (entryKey: number, field: string, text: string | null) => setEntries(list => list.map(e => {
+    if (e.key !== entryKey || (e.fields[field] ?? null) === text) return e
+    const fields = { ...e.fields }
+    if (text === null) delete fields[field]
+    else fields[field] = text
+    return { ...e, fields }
+  }))
+  const update = (index: number, value: Item) => setEntries(list => list.map((e, i) => {
+    if (i !== index) return e
+    const fields = isRepeat(value) && isRepeat(e.value) && value.steps.length < e.value.steps.length
+      ? Object.fromEntries(Object.entries(e.fields).filter(([field]) => !field.startsWith(value.steps.length + '.'))) : e.fields
+    return { ...e, value, fields }
+  }))
   const move = (index: number, offset: number) => setEntries(list => {
     const result = [...list]; [result[index], result[index + offset]] = [result[index + offset], result[index]]; return result
   })
@@ -151,7 +176,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
     trailing={<button className="pressable h-11 text-headline text-accent disabled:text-label-3" disabled={saving || preview.status !== 'ok' || (!dirty && !proposal)}
       onClick={() => void save()}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>}>
     {dirty && <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 border-b border-sep text-footnote text-label-2">
-      <span>{restored ? 'Brouillon repris' : 'Brouillon sur cet appareil'}</span>
+      <span>{restored ? 'Brouillon repris' : 'Brouillon dans cet onglet'}</span>
       <button type="button" disabled={saving} onClick={discard} className="min-h-11 text-subhead text-accent">Abandonner le brouillon</button>
     </div>}
     <fieldset disabled={saving} className="grid min-w-0 gap-7 desk:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] desk:items-start">
@@ -169,7 +194,9 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
       </div>
       <div className="grid min-w-0 content-start gap-2 desk:col-start-1 desk:row-start-2">
         <h2 className="mb-1 text-title2">Blocs <span className="text-subhead text-label-2">{entries.length}</span></h2>
-        {entries.map(({ key, value: item, initiallyOpen }, i) => <details key={key} open={initiallyOpen} className="editor-block group rounded-[16px] bg-surface">
+        {entries.map(({ key, value: item, initiallyOpen, fields }, i) => <FieldDraft.Provider key={key}
+          value={{ fields, remember: (field, text) => rememberField(key, field, text) }}>
+          <details open={initiallyOpen} className="editor-block group rounded-[16px] bg-surface">
           <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
             <span className="num grid size-8 shrink-0 place-items-center rounded-lg bg-fill-3 text-footnote font-semibold">{i + 1}</span>
             <span className="min-w-0 flex-1">
@@ -196,7 +223,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
                 <p className="flex items-center gap-2 px-4 pt-2.5 text-footnote font-semibold text-label-2">
                   <span aria-hidden className={cx('h-3 w-1 rounded-full', isHard(step.kind) ? 'bg-accent' : 'bg-[#636366]')} />Bloc {j + 1}
                 </p>
-                <StepFields value={step} errorAt={field => errorAt(['items', i, 'steps', j, field])} onChange={value => update(i, { ...item, steps: item.steps.map((s, k) => k === j ? value : s) })} />
+                <StepFields prefix={j + '.'} value={step} errorAt={field => errorAt(['items', i, 'steps', j, field])} onChange={value => update(i, { ...item, steps: item.steps.map((s, k) => k === j ? value : s) })} />
               </div>)}
               <div className="flex flex-wrap gap-1 border-t-8 border-bg p-2">
                 <Button variant="plain" size="md" onClick={() => update(i, { ...item, steps: [...item.steps, newStep()] })}>Ajouter un bloc</Button>
@@ -204,7 +231,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
               </div>
             </> : <StepFields value={item} errorAt={field => errorAt(['items', i, field])} onChange={value => update(i, value)} />}
           </div>
-        </details>)}
+        </details></FieldDraft.Provider>)}
         <div className="grid grid-cols-2 gap-3">
           <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry(newStep())])}><Plus size={18} />Bloc</Button>
           <Button variant="gray" size="md" disabled={entries.length >= 120} onClick={() => setEntries(list => [...list, entry({ repeat: 3, steps: [newStep(), { kind: 'recover', sec: 60, speed: 4, incline: 0 }] })])}><RepeatIcon size={18} />Répétition</Button>

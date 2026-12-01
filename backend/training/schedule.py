@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from ..coach import insights, memory, workout_proposals
 from ..recording import service
-from ..storage.models import RecordedSession, TrainingWeek, WorkoutVersion
+from ..storage.models import OutdoorActivity, RecordedSession, TrainingWeek, WorkoutVersion
 from . import goals, workouts
 from .execution import COOLDOWN_SECONDS
 from .profiles import ProfileConflict, get_profile, utc_now
@@ -126,11 +126,21 @@ class Accept(workouts.Input):
     placements: list[Placement] = Field(max_length=364)
 
 
-class OutdoorLog(workouts.Input):
+class OutdoorValues(workouts.Input):
     minutes: int = Field(ge=1, le=720)
     km: float | None = Field(default=None, gt=0, le=200)
     feeling: int | None = Field(default=None, ge=1, le=10)
+
+
+class OutdoorLog(OutdoorValues):
     revision: int = Field(ge=1)
+
+
+class ActivityLog(OutdoorValues):
+    day: Day
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    revision: int = Field(ge=0)
+    linked_id: ID | None = None
 
 
 @dataclass(frozen=True)
@@ -230,7 +240,8 @@ def _calendar_history(session, profile, start, end, simulation, entries):
             history.append({"id": row.id, "day": day, "time": local.strftime("%H:%M"),
                             "name": row.workout_snapshot["name"], "status": outcome[0],
                             "active_s": row.checkpoint["active_s"], "feeling": row.feeling})
-    return history
+    history.extend(free_activities(session, profile, "simulation" if simulation else "reel", start, end))
+    return sorted(history, key=lambda item: (item["day"], item["time"], item["id"]))
 
 
 def _sessions(session, profile, row, today, simulation, active=None, *, detailed=False, reports=None):
@@ -294,6 +305,11 @@ def review_reason(session, profile, plan, today, simulation):
     report = session.scalar(select(RecordedSession).where(RecordedSession.profile_id == profile,
         RecordedSession.mode == mode, latest > since, RecordedSession.checkpoint["active_s"].as_float() > 0,
         RecordedSession.checkpoint["phase"].as_string() != "cancelled").order_by(latest.desc()).limit(1))
+    latest_free = session.scalar(select(OutdoorActivity).where(OutdoorActivity.profile_id == profile,
+        OutdoorActivity.mode == mode, OutdoorActivity.linked_id.is_(None), OutdoorActivity.updated_at > since)
+        .order_by(OutdoorActivity.updated_at.desc()).limit(1))
+    if latest_free:
+        return {"message": f"Sortie dehors à prendre en compte · {latest_free.name}", "report_id": None}
     if report:
         return {"message": f"Nouveau bilan à prendre en compte · {report.workout_snapshot['name']}", "report_id": report.id}
     weeks = session.scalars(select(TrainingWeek).where(TrainingWeek.profile_id == profile,
@@ -335,7 +351,7 @@ def coach_context(session, profile, simulation=False):
         TrainingWeek.profile_id == profile, TrainingWeek.revision > 0).order_by(TrainingWeek.week)).all()
     days = {item["workout_id"]: item["day"] for row in weeks for item in row.plan["sessions"] if item["workout_id"]}
     reports = _reports(session, profile, days, simulation)
-    return [{"week": row.week, "focus": row.plan["focus"], "phases": row.plan["phases"],
+    return [{"week": row.week, "goal_revision": row.plan.get("goal_revision"), "focus": row.plan["focus"], "phases": row.plan["phases"],
              "availability": row.plan["availability"], "explanation": row.plan["explanation"],
              "sessions": _sessions(session, profile, row, today, simulation, reports=reports)} for row in weeks]
 
@@ -421,6 +437,10 @@ def _inputs(session, profile, request, simulation, active):
             RecordedSession.mode == mode, RecordedSession.closed_at.is_not(None))).one()
         programme_state = {"versions": dict(revisions.all()), "feedback": tuple(feedback),
                            "rhythm": current.weekly_goal, "until": until.isoformat()}
+    last_outdoor = session.scalar(select(func.max(OutdoorActivity.updated_at)).where(
+        OutdoorActivity.profile_id == profile, OutdoorActivity.mode == mode))
+    if last_outdoor:
+        programme_state["outdoor_update"] = last_outdoor
     fingerprint = hashlib.sha256(json.dumps({
         "date": now.isoformat(), "goal": goal.model_dump(mode="json", exclude={"tracking"} if goal.tracking is None else set()),
         "weight": current.weight_kg,
@@ -555,13 +575,21 @@ def stage(session, profile, request, proposal, original, simulation=False, activ
     if row is None:
         row = TrainingWeek(profile_id=profile, week=request.week, revision=0)
         session.add(row)
+    replaces = [dict(item) for item in prepared.entries if item["status"] == "planned" and item["day"] <= prepared.until.isoformat()]
+    workout_ids = {item["workout_id"] for item in replaces if item["workout_id"]}
+    if workout_ids:
+        versions = dict(session.execute(select(WorkoutVersion.workout_id, WorkoutVersion.items).where(
+            WorkoutVersion.workout_id.in_(workout_ids), WorkoutVersion.version == 1)).all())
+        for item in replaces:
+            if item["workout_id"] in versions:
+                item["blocks"] = versions[item["workout_id"]]
     row.proposal = {"id": uuid4().hex, "fingerprint": prepared.fingerprint, "request": request.model_dump(),
                     "coach_input": {"week": request.week, "until": prepared.until.isoformat(), "submitted_at": utc_now(),
                                     "mode": "simulation" if simulation else "reel", "goal_revision": prepared.goal.revision,
                                     "baseline": request.availability.baseline, "note": request.note, "report_id": request.report_id},
                     "allowed": prepared.allowed, "data": proposal.model_dump(),
                     "until": prepared.until.isoformat(),
-                    "replaces": [item for item in prepared.entries if item["status"] == "planned" and item["day"] <= prepared.until.isoformat()]}
+                    "replaces": replaces}
     return row.proposal
 
 
@@ -649,3 +677,50 @@ def outdoor(session, profile, week, identifier, payload, simulation=False, activ
                                             for entry in row.plan["sessions"]]}
         row.revision += 1
     return view(session, profile, week, simulation, active)
+
+
+def free_activities(session, profile, mode, start=None, end=None):
+    query = select(OutdoorActivity).where(OutdoorActivity.profile_id == profile, OutdoorActivity.mode == mode,
+                                          OutdoorActivity.linked_id.is_(None))
+    if start is not None:
+        query = query.where(OutdoorActivity.day >= start.isoformat(), OutdoorActivity.day < end.isoformat())
+    return [{"id": a.id, "day": a.day, "name": a.name, "venue": "outdoor", "time": "", "status": "done",
+             "active_s": a.minutes * 60, "distance_km": a.km, "feeling": a.feeling, "revision": a.revision,
+             "planned_id": None, "href": f"#/planning?semaine={monday(date.fromisoformat(a.day))}&jour={a.day}&sortie={a.id}"}
+            for a in session.scalars(query.order_by(OutdoorActivity.day, OutdoorActivity.id))]
+
+
+def save_activity(session, profile, identifier, payload, simulation=False, active=None):
+    get_profile(session, profile)
+    day = date.fromisoformat(payload.day)
+    week = monday(day)
+    if week <= date(1900, 1, 1) or day > local_day():
+        raise ProfileConflict("Choisissez une date passée ou la date du jour.")
+    mode = "simulation" if simulation else "reel"
+    row = session.get(OutdoorActivity, identifier)
+    values = payload.model_dump(exclude={"revision"})
+    if row:
+        if row.profile_id != profile or row.mode != mode:
+            raise ProfileConflict("Cette sortie ne peut pas être modifiée dans ce profil.")
+        if all(getattr(row, k) == v for k, v in values.items()):
+            return view(session, profile, week.isoformat(), simulation, active)
+        if row.revision != payload.revision or row.linked_id:
+            raise ProfileConflict("La sortie a changé. Rechargez le planning.")
+    elif payload.revision:
+        raise ProfileConflict("Cette sortie ne figure plus dans le planning.")
+    else:
+        row = OutdoorActivity(id=identifier, profile_id=profile, mode=mode, revision=0)
+        session.add(row)
+    for key, value in values.items():
+        setattr(row, key, value)
+    row.revision += 1
+    row.updated_at = utc_now()
+    if payload.linked_id:
+        planned = _row(session, profile, week)
+        entry = next((i for i in planned.plan["sessions"] if i["id"] == payload.linked_id), None) if planned and planned.plan else None
+        if not entry or entry["day"] != payload.day or entry["venue"] != "outdoor" or entry.get("manual"):
+            raise ProfileConflict("Ce créneau est indisponible ou possède déjà un bilan.")
+        return outdoor(session, profile, week.isoformat(), entry["id"], OutdoorLog(revision=planned.revision,
+                       minutes=payload.minutes, km=payload.km, feeling=payload.feeling), simulation, active)
+    session.flush()
+    return view(session, profile, week.isoformat(), simulation, active)

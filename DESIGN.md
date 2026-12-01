@@ -91,7 +91,7 @@ Formats : virgule décimale, espace insécable avant `:` `?` `%` et à l’inté
 | Direct | Plein écran avec « Accueil » en haut et commandes en bas | Même retour en haut, commandes en bas |
 | En-tête | Grand titre qui se replie en barre floutée au défilement ; date ou version en `label-2` sous le titre ; boutons d’écran (+) à côté de l’avatar, puis dans la barre repliée | Identique, sans avatar |
 
-L’accueil met en avant la prochaine séance avec un visuel WebP local, puis le dernier bilan du profil et les accès au tapis. Sur PC, le bilan et le tapis occupent la colonne de droite. Dans la bibliothèque et les fiches, le sélecteur Graphique / Segments donne accès aux consignes sans traverser tout le graphique. L’éditeur présente les blocs avant l’aperçu sur téléphone.
+L’accueil précise si la séance est prévue aujourd’hui, programmée plus tard ou choisie librement. Il la présente avec un visuel WebP local, puis le dernier bilan du profil et les accès au tapis. Sur PC, le bilan et le tapis occupent la colonne de droite. Dans la bibliothèque et les fiches, le sélecteur Graphique / Segments donne accès aux consignes sans traverser tout le graphique. L’éditeur présente les blocs avant l’aperçu sur téléphone. Le bilan individuel place la durée prévue sous la durée active. Sa courbe globale conserve les extrêmes, les ruptures et les changements de consigne. Le zoom et le curseur utilisent les échantillons détaillés. Dans Mon objectif, chaque semaine de progression ouvre les séances sources, avec leur distance connue et le ressenti déclaré.
 
 ## 6. Composants
 

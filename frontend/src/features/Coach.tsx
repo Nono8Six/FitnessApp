@@ -1,3 +1,4 @@
+import { recordingBrief, type RecordedBrief } from '../lib/recordings'
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, BookOpen, CalendarDays, ChevronRight, History, List, Maximize2, Square, SquarePen, Target } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
@@ -64,10 +65,20 @@ function IconButton({ label, onClick, disabled, children, className }: { label: 
     className={cx('pressable grid size-11 shrink-0 place-items-center rounded-full bg-fill-3 text-label disabled:text-label-3', className)}>{children}</button>
 }
 
-export function Coach({ profile, target, conversationId, createWorkout, goalAction }: { profile: string; target?: WorkoutTarget; conversationId?: string; createWorkout?: boolean; goalAction?: 'define' | 'progress' }) {
-  const draftKey = goalAction === 'define' ? `fitness.coach.define-draft.${profile}` : goalAction === 'progress' ? `fitness.coach.goal-draft.${profile}` : `fitness.coach.draft.${profile}`
+export function Coach({ profile, target, conversationId, createWorkout, goalAction, reportId }: { profile: string; reportId?: string; target?: WorkoutTarget; conversationId?: string; createWorkout?: boolean; goalAction?: 'define' | 'progress' }) {
+  const [sourceId, setSourceId] = useState(reportId), [source, setSource] = useState<RecordedBrief>()
+  const [sourceError, setSourceError] = useState(''), [attempt, retrySource] = useState(0)
+  useEffect(() => {
+    if (!sourceId) return
+    let current = true
+    setSourceError('')
+    recordingBrief(profile, sourceId).then(value => { if (current) setSource(value) })
+      .catch(e => { if (current) setSourceError(errorMessage(e)) })
+    return () => { current = false }
+  }, [profile, sourceId, attempt])
+  const draftKey = sourceId ? `fitness.coach.report.${profile}.${sourceId}` : goalAction === 'define' ? `fitness.coach.define-draft.${profile}` : goalAction === 'progress' ? `fitness.coach.goal-draft.${profile}` : `fitness.coach.draft.${profile}`
   const [draft, setDraft] = useState(() => target ? 'Ajuste cette séance : ' : createWorkout ? 'Crée une séance : '
-    : stored(draftKey) || (goalAction === 'define' ? goalStarter : goalAction === 'progress' ? 'Où j’en suis par rapport à mon objectif ?' : ''))
+    : stored(draftKey) || (reportId ? 'Que retenir de cette séance pour la prochaine sortie ?' : goalAction === 'define' ? goalStarter : goalAction === 'progress' ? 'Où j’en suis par rapport à mon objectif ?' : ''))
   const [workoutTarget, setWorkoutTarget] = useState(target)
   const [conversations, setConversations] = useState<PageData<Conversation>>(empty)
   const [conversation, setConversation] = useState<string>('')
@@ -98,11 +109,12 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   const active = turns.items.find(t => t.status === 'running')
   const locked = sending || !!active
   const draftText = draft.trim()
-  const draftLength = Array.from(draftText).length
+  const reference = sourceId && source ? `\n\nBilan de référence · ${source.name} · ${href.report(sourceId)}` : ''
+  const draftLength = Array.from(draftText + reference).length
   const draftTooLong = draftLength > MAX_COACH_MESSAGE_LENGTH
   const draftCount = `${count.format(draftLength)} / ${count.format(MAX_COACH_MESSAGE_LENGTH)} caractères`
   const draftWarning = draftTooLong ? `Retirez ${count.format(draftLength - MAX_COACH_MESSAGE_LENGTH)} caractère${draftLength - MAX_COACH_MESSAGE_LENGTH > 1 ? 's' : ''} pour envoyer le message.` : ''
-  const blocked = !connection || connection.state !== 'connected' || !connection.plan_enabled || !connection.selected_model
+  const blocked = !!sourceId && !source || !connection || connection.state !== 'connected' || !connection.plan_enabled || !connection.selected_model
     || !!connection.issue && !['renewal_missing', 'network', 'unavailable'].includes(connection.issue.code)
   const sendDisabled = !draftLength || draftTooLong || locked || blocked || loading || reading
   const connectionMessage = !connection ? 'Vérification de ChatGPT…'
@@ -118,7 +130,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   }
   const open = async (c: Conversation) => {
     const generation = ++readGeneration.current
-    setWorkoutTarget(undefined); setHistory(false); setConversation(c.id); setCurrent(c); remember(`fitness.coach.current.${profile}`, c.id)
+    setSourceId(undefined); setSource(undefined); setWorkoutTarget(undefined); setHistory(false); setConversation(c.id); setCurrent(c); remember(`fitness.coach.current.${profile}`, c.id)
     window.history.replaceState(null, '', href.coachConversation(c.id))
     setTurns(empty()); setReading(true); setError(''); follow.current = true
     try { const data = await readTurns(profile, c.id); if (mounted.current && generation === readGeneration.current) { setTurns(data); setCurrent(data.conversation) } }
@@ -126,7 +138,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
     finally { if (mounted.current && generation === readGeneration.current) setReading(false) }
   }
   const startNew = () => {
-    setWorkoutTarget(undefined)
+    setSourceId(undefined); setSource(undefined); setWorkoutTarget(undefined)
     readGeneration.current++; setHistory(false); setConversation(''); setCurrent(undefined); setTurns(empty()); setError(''); changeDraft('')
     remember(`fitness.coach.current.${profile}`, '')
     composer.current?.focus()
@@ -137,7 +149,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
     readConversations(profile).then(data => {
       if (!current) return
       setConversations(data)
-      if (target || createWorkout || goalAction) return
+      if (target || createWorkout || goalAction || reportId) return
       if (conversationId) {
         void open({ id: conversationId, title: 'Conversation de la séance', created_at: '', updated_at: '', archived_at: null })
         return
@@ -192,7 +204,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   }
   const send = async (text = draftText) => {
     if (!text || busy.current || active || blocked || loading || reading) return
-    if (Array.from(text).length > MAX_COACH_MESSAGE_LENGTH) return
+    if (Array.from(text + reference).length > MAX_COACH_MESSAGE_LENGTH) return
     setExpanded(false)
     busy.current = true; setSending(true); setError(''); follow.current = true
     const ctrl = new AbortController(); controller.current = ctrl
@@ -211,10 +223,10 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
         window.history.replaceState(null, '', href.coachConversation(id))
         void reloadList().catch(() => undefined)
       }
-      await sendMessage(profile, id, text, request.current.id, ctrl.signal, turn => {
+      await sendMessage(profile, id, text + reference, request.current.id, ctrl.signal, turn => {
         updateTurn(turn)
         // Message enregistré par le serveur : la saisie se vide, « Reprendre le message » le restitue au besoin.
-        if (!accepted) { accepted = true; request.current = null; if (fromDraft && mounted.current) changeDraft('') }
+        if (!accepted) { accepted = true; setSourceId(undefined); setSource(undefined); request.current = null; if (fromDraft && mounted.current) changeDraft('') }
       }, workoutTarget)
     } catch (e) {
       if (mounted.current) setError(ctrl.signal.aborted ? 'Réponse interrompue. Votre saisie est conservée.' : errorMessage(e))
@@ -292,6 +304,9 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
     <div className="coach-layout">
       <aside className="coach-history" aria-label="Conversations précédentes">{list}</aside>
       <section className="min-w-0" aria-label="Conversation avec le coach">
+        {sourceId && <div className="mb-4 border-l-2 border-accent pl-3 py-1 text-subhead"><span className="block text-footnote text-label-2">Bilan de référence</span>
+          {source ? <a href={href.report(source.id)} className="inline-flex min-h-11 items-center font-semibold text-accent">{source.name}</a> : sourceError
+            ? <p role="alert">{sourceError} <button className="min-h-11 text-accent" onClick={() => retrySource(n => n + 1)}>Réessayer</button></p> : 'Chargement du bilan…'}</div>}
         {workoutTarget && <p role="status" className="mb-5 rounded-[12px] bg-surface px-4 py-3 text-subhead text-label-2">Ajustement de la version {workoutTarget.version}. <a className="text-accent" href={`${href.workout(workoutTarget.workout_id)}?version=${workoutTarget.version}`}>Voir la séance</a></p>}
         {current?.archived_at && conversation && <div role="status" className="mb-5 flex items-center gap-3 rounded-[12px] bg-surface py-1.5 pr-1.5 pl-4">
           <Archive size={17} className="shrink-0 text-label-2" />
@@ -305,7 +320,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
           : turns.items.length === 0 ? <div className="py-3 desk:py-6">
             <h2 className="text-title2">{goalAction === 'define' ? 'Mon objectif avec le coach' : 'Nouvelle conversation'}</h2>
             {goalAction === 'define' ? <p className="mt-2 max-w-[480px] text-subhead text-label-2">Décris ce que tu aimerais accomplir, ou envoie le message ci-dessous pour en discuter.</p>
-            : <Group className="mt-5 w-full max-w-[560px]">
+            : !sourceId && !blocked && <Group className="mt-5 w-full max-w-[560px]">
               {SUGGESTIONS.map(({ label, draft, Icon }) => <Row key={label} title={label} leading={<Tile><Icon size={18} /></Tile>} onClick={() => { changeDraft(draft); composer.current?.focus() }} />)}
             </Group>}
           </div> : <>

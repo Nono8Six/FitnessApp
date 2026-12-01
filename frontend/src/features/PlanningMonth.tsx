@@ -61,7 +61,7 @@ function MonthDay({ day, entry, activities, today }: { day: string; entry?: Cale
     </div>
     {activities.length > 0 && <ul className="planning-month-activities" aria-label="Bilans du jour">
       {activities.map(activity => <li key={activity.id}>
-        <a className="planning-month-activity pressable" href={href.report(activity.id)}>
+        <a className="planning-month-activity pressable" href={activity.venue ? href.outdoor(weekStart(day), day, activity.id) : href.report(activity.id)}>
           <span className="min-w-0">
             <span className="sr-only">Voir le bilan. </span>
             <span className="planning-workout-name">{activity.name}</span>

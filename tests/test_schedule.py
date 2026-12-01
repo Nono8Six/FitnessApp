@@ -100,6 +100,51 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_free_outing_link_is_atomic_idempotent_and_profile_scoped(self):
+        plan = self.accept(self.propose(self.spec(self.week, "outdoor")).json()).json()
+        entry = plan["plan"]["sessions"][0]
+        identifier = uuid4().hex
+        path = self.url + "/activities/" + identifier
+        body = {"day": self.week, "minutes": 17, "km": 2.4, "name": "Tour du parc", "feeling": 4, "revision": 0}
+        self.client.put(path, json=body).raise_for_status()
+        self.assertEqual(len(self.client.put(path, json=body).json()["history"]), 1)
+        self.assertEqual(self.client.put(path.replace("arnaud", "ophelie"), json=body).status_code, 409)
+        self.assertEqual(self.client.put(path, json={**body, "minutes": 18}).status_code, 409)
+        trend = "/api/profiles/arnaud/goal/trend"
+        week = self.client.get(trend).json()["weeks"][-1]
+        self.assertEqual((week["sessions"], week["observations"][0]["value"], week["planned"]), (1, 2.4, 1))
+        self.assertIn(identifier, week["observations"][0]["href"])
+        linked = {**body, "revision": 1, "linked_id": entry["id"]}
+        for _ in range(2):
+            updated = self.client.put(path, json=linked).json()
+            self.assertEqual(updated["history"], [])
+            self.assertEqual(updated["plan"]["sessions"][0]["manual"]["minutes"], 17)
+        week = self.client.get(trend).json()["weeks"][-1]
+        self.assertEqual((week["sessions"], week["observations"][0]["planned_id"]), (1, entry["id"]))
+        self.assertEqual(self.client.get(trend.replace("arnaud", "ophelie")).json()["weeks"][-1]["sessions"], 0)
+
+    def test_same_event_separate_plans_and_progress_for_two_levels(self):
+        for profile, revision, level, minutes in [("arnaud", 1, "Reprise facile", 18), ("ophelie", 0, "Endurance confirmée", 30)]:
+            goal_url = f"/api/profiles/{profile}/goal"
+            self.url = f"/api/profiles/{profile}/schedule"
+            goal = {**self.goal, "revision": revision, "description": "10 km de mars",
+                    "tracking": {"metric": "active_minutes", "period": "week", "target": 60}}
+            self.client.patch(goal_url, json=goal).raise_for_status()
+            item = {**self.spec(self.week, "outdoor"), "minutes": minutes, "name": level,
+                    "outdoor_steps": [{"seconds": minutes * 60, "cue": "Rester à une allure confortable."}]}
+            draft = self.propose(item)
+            draft.raise_for_status()
+            plan = self.accept(draft.json(), profile=profile).json()["plan"]["sessions"][0]
+            self.client.put(self.url + "/activities/" + uuid4().hex, json={"revision": 0, "name": level,
+                "linked_id": plan["id"], "minutes": minutes, "day": self.week}).raise_for_status()
+        for profile, level, minutes in [("arnaud", "Reprise facile", 18), ("ophelie", "Endurance confirmée", 30)]:
+            prefix = f"/api/profiles/{profile}"
+            progress = self.client.get(prefix + "/goal/progress").json()
+            trend = self.client.get(prefix + "/goal/trend").json()["weeks"][-1]
+            self.assertEqual((progress["goal"]["description"], progress["week"]["value"]), ("10 km de mars", minutes))
+            self.assertEqual([(o["name"], o["active_s"]) for o in trend["observations"]], [(level, minutes * 60)])
+            self.assertEqual(self.client.get(prefix + "/schedule").json()["plan"]["sessions"][0]["name"], level)
+
     def test_programme_spans_months_and_commits_all_weeks_together(self):
         goal = {**self.goal, "revision": 1, "target_date": "2027-03-23"}
         self.client.patch("/api/profiles/arnaud/goal", json=goal).raise_for_status()

@@ -1,5 +1,5 @@
 import type { CalorieEstimate } from './format'
-import { api, isRecord } from './api'
+import { api, ApiError, isRecord } from './api'
 import { isWorkout, type Workout } from './workouts'
 import type { LiveSample } from './execution'
 
@@ -13,6 +13,7 @@ export interface Recording extends RecordedBrief {
   profile: { id: string; name: string; weight_kg: number | null }; workout: Workout
   checkpoint: { active_s: number; pause_s: number; wall_s: number; phase: string; reason: string | null; stop_confirmed: boolean }
   calculation_version: string; persisted_at: string; persisted_seq: number; lost_entries: number; raw_count: number
+  has_plan?: boolean; event_count?: number; sample_count?: number
   feeling_updated_at: string | null; samples: (LiveSample & { block_index: number; applied_speed: number | null; applied_incline: number | null })[]; events: RecordedEvent[]
   metrics: {
     version: string; active_s: number; pause_s: number; wall_s: number
@@ -32,6 +33,7 @@ function isBrief(v: unknown): v is RecordedBrief {
     && ['reel', 'simulation'].includes(String(v.mode)) && typeof v.phase === 'string' && finite(v.active_s)
     && optionalNumber(v.feeling) && typeof v.closed === 'boolean'
 }
+const isEvent = (e: unknown): e is RecordedEvent => isRecord(e) && finite(e.t) && typeof e.at === 'string' && typeof e.kind === 'string' && isRecord(e.data)
 function isRecording(v: unknown): v is Recording {
   if (!isBrief(v) || !isRecord(v) || !isWorkout(v.workout) || !isRecord(v.profile) || !isRecord(v.checkpoint) || !isRecord(v.metrics)) return false
   const m = v.metrics
@@ -51,10 +53,30 @@ function isRecording(v: unknown): v is Recording {
     && Array.isArray(v.samples) && v.samples.every(s => isRecord(s) && finite(s.t) && finite(s.active_s) && finite(s.seq)
       && finite(s.target) && finite(s.target_incline) && finite(s.block_index) && optionalNumber(s.applied_speed) && optionalNumber(s.applied_incline)
       && optionalNumber(s.speed) && optionalNumber(s.incline) && typeof s.phase === 'string')
-    && Array.isArray(v.events) && v.events.every(e => isRecord(e) && finite(e.t) && typeof e.at === 'string' && typeof e.kind === 'string' && isRecord(e.data))
+    && Array.isArray(v.events) && v.events.every(isEvent)
 }
 const path = (profile: string) => `/api/profiles/${encodeURIComponent(profile)}/recordings`
 export const readRecording = (profile: string, id: string) => api(`${path(profile)}/${encodeURIComponent(id)}`, { validate: isRecording, timeout: 15000 })
+export const recordingBrief = (profile: string, id: string) => api(`${path(profile)}/${encodeURIComponent(id)}?view=brief`, { validate: isBrief })
+export async function readSummary(profile: string, id: string, width = Math.min(800, window.innerWidth)) {
+  const raw = await api(`${path(profile)}/${encodeURIComponent(id)}?view=summary&width=${width}`, { validate: isRecord, timeout: 15000 })
+  const { columns, points } = raw
+  const invalid = (message: string) => new ApiError('format', message, 200, { label: 'Lecture du bilan' })
+  if (!Array.isArray(columns) || !columns.every(k => typeof k === 'string') || !Array.isArray(points)
+      || !finite(raw.event_count) || typeof raw.has_plan !== 'boolean') throw invalid('Bilan incomplet.')
+  if (!Array.isArray(raw.gap_sequences) || !raw.gap_sequences.every(finite) || !finite(raw.sample_count)) throw invalid('Série du bilan incomplète.')
+  const gaps = new Set(raw.gap_sequences)
+  const data = { ...raw, samples: points.map(point => {
+    if (!Array.isArray(point) || point.length !== columns.length) throw invalid('Mesure du bilan illisible.')
+    const sample = Object.fromEntries(columns.map((key, index) => [key, point[index]]))
+    return { ...sample, break_before: gaps.has(sample.seq) }
+  }) }
+  if (!isRecording(data)) throw invalid('Les mesures de ce bilan sont illisibles.')
+  return data
+}
+export const recordingEvents = (profile: string, id: string, offset: number) => api(`${path(profile)}/${encodeURIComponent(id)}/events?offset=${offset}`, {
+  validate: (v): v is { items: RecordedEvent[]; next: number | null } => isRecord(v) && Array.isArray(v.items) && v.items.every(isEvent) && (v.next === null || finite(v.next)),
+})
 export const readRecordings = (profile: string, after?: string, workout?: string) => {
   const q = new URLSearchParams()
   if (after) q.set('after', after)

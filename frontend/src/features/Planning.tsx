@@ -8,10 +8,11 @@ import { WorkoutBlocks } from '../components/WorkoutBlocks'
 import { errorMessage } from '../lib/api'
 import { clock, dec2 } from '../lib/format'
 import { href, navigate } from '../lib/router'
-import { acceptSchedule, dayText, saveOutdoor, shiftDay, suggestSchedule, useSchedule, weekdayIndex, weekStart,
+import { acceptSchedule, dayText, saveActivity, saveOutdoor, shiftDay, suggestSchedule, useSchedule, weekdayIndex, weekStart,
   type Availability, type CalendarActivity, type PlanDraft, type PlanEntry, type Schedule, type SchedulePhase, type SessionSpec } from '../lib/schedule'
 import { StartButton } from './Direct'
 import { ActivityMeta, PlanningPeriod, PlanningStatus, PlanningViews, revealPlanningItem, shortDays, VenueIcon, venueText, WeekDays } from './PlanningCalendar'
+import { randomId } from '../lib/workouts'
 import { GoalEditor } from './TrainingGoal'
 
 const MonthPlanning = lazy(() => import('./PlanningMonth'))
@@ -140,6 +141,49 @@ function SetupSheet({ data, profile, report, close, receive }: {
   </Sheet>
 }
 
+function sameStructure(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  const entries = Object.entries(a)
+  return entries.length === Object.keys(b).length && entries.every(([k, v]) => Object.hasOwn(b, k) && sameStructure(v, (b as Record<string, unknown>)[k]))
+}
+
+function PlanChanges({ draft, dates }: { draft: PlanDraft; dates: string[] }) {
+  const prior = new Map(draft.replaces.map(s => [s.day, s]))
+  const changed: { day: string; name: string; text: string }[] = [], unchanged: SessionSpec[] = []
+  const occupied = new Set(dates.filter(Boolean))
+  draft.data.sessions.forEach((s, i) => {
+    const day = dates[i]
+    if (!day) return
+    const old = prior.get(day) ?? [...prior.values()].find(o => !occupied.has(o.day) && o.name === s.name && o.venue === s.venue)
+    if (!old) { changed.push({ day, name: s.name, text: `Ajoutée · ${s.minutes} min · ${venueText(s.venue)}` }); return }
+    prior.delete(old.day)
+    const changes: string[] = []
+    if (day !== old.day) changes.push(`Déplacée du ${dayText(old.day)}`)
+    if (s.name !== old.name) changes.push(`Remplace « ${old.name} »`)
+    if (s.minutes !== old.minutes) changes.push(`${old.minutes} → ${s.minutes} min`)
+    if (s.effort !== old.effort) changes.push(`Effort ${old.effort} → ${s.effort}/10`)
+    if (s.venue !== old.venue) changes.push(`${venueText(old.venue)} → ${venueText(s.venue)}`)
+    if (s.venue === 'treadmill' && old.venue === s.venue && !old.blocks) changes.push('Ancien déroulé indisponible')
+    else if (!sameStructure(s.blocks ?? [], old.blocks ?? []) || !sameStructure(s.outdoor_steps ?? [], old.outdoor_steps ?? [])) changes.push('Déroulé modifié')
+    if (s.purpose !== old.purpose) changes.push(`Objectif de séance · ${s.purpose}`)
+    if ((s.success_cue ?? '') !== (old.success_cue ?? '')) changes.push(s.success_cue ? `Repère · ${s.success_cue}` : 'Repère retiré')
+    if (changes.length) changed.push({ day, name: s.name, text: changes.join(' · ') })
+    else unchanged.push(s)
+  })
+  for (const old of prior.values()) changed.push({ day: old.day, name: old.name, text: `Retirée · ${old.minutes} min prévues` })
+  changed.sort((a, b) => a.day.localeCompare(b.day))
+  return <section className="mt-4" aria-label="Comparaison du programme">
+    <h4 className="mb-2 text-headline">Ce qui change</h4>
+    {changed.length ? <Disclosure title={`${changed.length} changement${changed.length > 1 ? 's' : ''}`} defaultOpen={changed.length <= 8}>
+      <ul className="divide-y divide-sep px-4 pb-2">{changed.map((c, i) => <li key={i} className="py-2">
+        <p className="text-footnote text-label-2">{dayText(c.day, true)}</p><strong className="text-subhead">{c.name}</strong><p className="num text-subhead">{c.text}</p>
+      </li>)}</ul></Disclosure> : <p className="text-subhead text-label-2">Les séances prévues sont conservées.</p>}
+    {!!unchanged.length && <Disclosure className="mt-2" title={`${unchanged.length} séance${unchanged.length > 1 ? 's conservées' : ' conservée'} à l’identique`}>
+      <ul className="px-4 pb-3 text-footnote text-label-2">{unchanged.map(s => <li key={s.day}>{dayText(s.day)} · {s.name} · {s.minutes} min</li>)}</ul></Disclosure>}
+  </section>
+}
+
 function ReviewSheet({ data, draft, profile, close, change, saved }: {
   data: Schedule; draft: PlanDraft; profile: string; close: () => void; change: () => void; saved: (value: Schedule) => void
 }) {
@@ -167,11 +211,7 @@ function ReviewSheet({ data, draft, profile, close, change, saved }: {
     <h3 className="text-title2 wrap-anywhere">{draft.data.focus}</h3>
     <p className="mt-2 text-subhead leading-relaxed text-label-2 wrap-anywhere">{draft.data.explanation}</p>
     {programme && draft.until && <p className="mt-3 text-headline">{chosen.length} séance{chosen.length > 1 ? 's' : ''} jusqu’au {dayText(draft.until)}</p>}
-    {draft.replaces.length > 0 && <Disclosure title="Séances futures concernées" className="mt-4">
-      <ul className="grid gap-2 px-4 pb-4 text-subhead text-label-2">{draft.replaces.map(item => <li key={item.day}>
-        {dayText(item.day, true)} · {item.name}
-      </li>)}</ul>
-    </Disclosure>}
+    {draft.replaces.length > 0 && <PlanChanges draft={draft} dates={dates} />}
     {draft.data.phases.length > 0 && <div className="mt-4"><Phases phases={draft.data.phases} /></div>}
     {Array.from(groups, ([week, indices]) => {
       const slots = draft.allowed.filter(day => weekStart(day) === week)
@@ -206,35 +246,50 @@ function ReviewSheet({ data, draft, profile, close, change, saved }: {
   </Sheet>
 }
 
-function OutdoorSheet({ profile, entry, data, close, saved }: {
-  profile: string; entry: PlanEntry; data: Schedule; close: () => void; saved: (value: Schedule) => void
+function OutdoorSheet({ profile, entry, activity, day, data, close, saved }: {
+  profile: string; entry?: PlanEntry; activity?: CalendarActivity; day: string; data: Schedule; close: () => void; saved: (value: Schedule) => void
 }) {
   const id = useId()
-  const [minutes, setMinutes] = useState(String(entry.manual?.minutes ?? ''))
-  const [km, setKm] = useState(entry.manual?.km == null ? '' : String(entry.manual.km).replace('.', ','))
-  const [feeling, setFeeling] = useState(entry.manual?.feeling == null ? '' : String(entry.manual.feeling))
+  const [identifier] = useState(() => activity?.id ?? randomId())
+  const [name, setName] = useState(activity?.name ?? 'Sortie dehors')
+  const candidates = data.plan?.sessions.filter(s => s.day === day && s.venue === 'outdoor' && !s.manual) ?? []
+  const [linked, setLinked] = useState('')
+  const manual = entry?.manual
+  const [minutes, setMinutes] = useState(String(manual?.minutes ?? (activity ? activity.active_s / 60 : '')))
+  const [km, setKm] = useState(String(manual?.km ?? activity?.distance_km ?? '').replace('.', ','))
+  const [feeling, setFeeling] = useState(String(manual?.feeling ?? activity?.feeling ?? ''))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const distance = km.trim() ? Number(km.trim().replace(',', '.')) : null
   const duration = Number(minutes)
   const effort = feeling ? Number(feeling) : null
-  const valid = Number.isInteger(duration) && duration > 0 && duration <= 720
+  const valid = (!!entry || name.trim().length > 0) && Number.isInteger(duration) && duration > 0 && duration <= 720
     && (distance === null || distance > 0 && distance <= 200)
     && (effort === null || Number.isInteger(effort) && effort >= 1 && effort <= 10)
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!valid || busy) return
     setBusy(true); setError('')
-    try { saved(await saveOutdoor(profile, data.week, entry.id, data.revision, { minutes: duration, km: distance, feeling: effort })) }
+    try {
+      const values = { minutes: duration, km: distance, feeling: effort }
+      saved(entry ? await saveOutdoor(profile, data.week, entry.id, data.revision, values)
+        : await saveActivity(profile, identifier, { ...values, name: name.trim(), day, revision: activity?.revision ?? 0, linked_id: linked || null }))
+    }
     catch (err) { setError(errorMessage(err)) }
     finally { setBusy(false) }
   }
   return <Sheet open title="Bilan de ta sortie" onClose={() => { if (!busy) close() }} footer={
     <Button form={id} type="submit" className="w-full" disabled={!valid || busy}>{busy ? 'Enregistrement…' : 'Enregistrer le bilan'}</Button>
   }>
-    <p className="mb-4 text-subhead text-label-2 wrap-anywhere">{entry.name} · {dayText(entry.day, true)}</p>
+    <p className="mb-4 text-subhead text-label-2 wrap-anywhere">{entry ? entry.name + ' · ' : ''}{dayText(day, true)}</p>
     <form id={id} onSubmit={submit}>
       <fieldset className="grid gap-4" disabled={busy}>
+        {!entry && <label><span className={label}>Nom de la sortie</span><input className={field} maxLength={80}
+          required value={name} onChange={event => setName(event.target.value)} /></label>}
+        {!entry && candidates.length > 0 && <label><span className={label}>Rattachement au planning</span>
+          <select className={field} value={linked} onChange={event => setLinked(event.target.value)}>
+            <option value="">Sortie hors programme</option>{candidates.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select></label>}
         <label><span className={label}>Durée réelle (min)</span><input className={field} type="number" inputMode="numeric"
           required min={1} max={720} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
         <label><span className={label}>Distance (km, facultative)</span><input className={field} inputMode="decimal"
@@ -300,7 +355,7 @@ function SessionRow({ entry, today, profile, open, toggle, log }: {
 
 function HistoryRow({ activity }: { activity: CalendarActivity }) {
   return <li data-planning-day={activity.day} className="planning-session">
-    <a className="planning-session-trigger pressable" href={href.report(activity.id)}>
+    <a className="planning-session-trigger pressable" href={activity.venue ? href.outdoor(weekStart(activity.day), activity.day, activity.id) : href.report(activity.id)}>
       <span className="planning-session-date" aria-hidden>
         {shortDays[weekdayIndex(activity.day)]}<span className="num">{Number(activity.day.slice(-2))}</span>
       </span>
@@ -316,15 +371,18 @@ function HistoryRow({ activity }: { activity: CalendarActivity }) {
 
 const firstSessionOn = (day: string) => document.querySelector<HTMLElement>(`[data-planning-day="${day}"]`)
 
-function WeekPlanning({ profile, week, day, report, prepare }: { profile: string; week?: string; day?: string; report?: string; prepare?: boolean }) {
+function WeekPlanning({ profile, week, day, report, prepare, activity }: { activity?: string; profile: string; week?: string; day?: string; report?: string; prepare?: boolean }) {
   const { state, reload, update } = useSchedule(profile, week)
-  const [sheet, setSheet] = useState<'setup' | 'review' | 'goal' | undefined>(prepare || report ? 'setup' : undefined)
+  const [sheet, setSheet] = useState<'setup' | 'review' | 'goal' | 'outdoor' | undefined>(activity ? 'outdoor' : prepare || report ? 'setup' : undefined)
   const [received, setReceived] = useState<PlanDraft>()
   const [entry, setEntry] = useState<PlanEntry>()
   const [notice, setNotice] = useState('')
   const [picked, setPicked] = useState(day)
   const [opened, setOpened] = useState<string | null>()
-  const close = () => { setSheet(undefined); setEntry(undefined) }
+  const close = () => {
+    setSheet(undefined); setEntry(undefined)
+    if (activity && week && day) navigate(href.planningWeek(week, day))
+  }
   const saved = (data: Schedule, message: string) => { update(data); setReceived(undefined); close(); setNotice(message) }
   const data = state.status === 'ok' ? state.data : undefined
   const loadedWeek = data?.week
@@ -380,6 +438,8 @@ function WeekPlanning({ profile, week, day, report, prepare }: { profile: string
             previous={href.planningWeek(shiftDay(data.week, -7))} next={href.planningWeek(shiftDay(data.week, 7))}>
             <WeekDays days={days} selected={selected} today={data.today} sessions={calendar} onSelect={select} />
           </PlanningPeriod>
+          {selected <= data.today && <button className="planning-log-action pressable" onClick={() => setSheet('outdoor')}>
+            <VenueIcon venue="outdoor" /> Enregistrer une sortie dehors</button>}
           <section id="planning-agenda" aria-labelledby="planning-sessions-heading" className="planning-agenda">
             {notice && <p role="status" className="planning-notice">{notice}</p>}
             {canPlan && data.review_reason && !draft && <button type="button" className="planning-proposal pressable" onClick={() => setSheet('setup')}>
@@ -464,13 +524,18 @@ function WeekPlanning({ profile, week, day, report, prepare }: { profile: string
         close={close} receive={value => { setReceived(value); setSheet(current => current === 'setup' ? 'review' : current) }} />}
       {sheet === 'review' && draft && <ReviewSheet data={data} draft={draft} profile={profile} close={close}
         change={() => setSheet('setup')} saved={value => saved(value, draft.request.scope === 'programme' ? 'Programme enregistré.' : 'Semaine enregistrée.')} />}
-      {entry && <OutdoorSheet data={data} entry={entry} profile={profile} close={close}
+      {sheet === 'outdoor' && (!activity || history.some(h => h.id === activity && h.venue === 'outdoor')) &&
+        <OutdoorSheet data={data} profile={profile} day={selected} activity={history.find(h => h.id === activity)} close={close}
+          saved={value => saved(value, 'Sortie enregistrée.')} />}
+      {sheet === 'outdoor' && activity && !history.some(h => h.id === activity && h.venue === 'outdoor') &&
+        <Group><Row title="Cette sortie a quitté ce jour du planning" onClick={close} /></Group>}
+      {entry && <OutdoorSheet data={data} day={entry.day} entry={entry} profile={profile} close={close}
         saved={value => saved(value, 'Bilan de la sortie enregistré.')} />}
     </>}
   </>
 }
 
-export function Planning(props: { profile: string; week?: string; day?: string; report?: string; prepare?: boolean; view?: 'month'; month?: string }) {
+export function Planning(props: { activity?: string; profile: string; week?: string; day?: string; report?: string; prepare?: boolean; view?: 'month'; month?: string }) {
   return <Page title="Planning" back={props.report ? { label: 'Bilan', href: href.report(props.report) } : undefined}>
     <div className="planning-page">
       {props.view === 'month' ? <Suspense fallback={<Skeleton label="Chargement du mois" />}>

@@ -32,7 +32,7 @@ export function errorMessage(error: unknown): string {
 }
 
 interface Options<T> {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   /** Vérifie la forme de la réponse : une réponse inattendue n’est jamais affichée. */
   validate: (value: unknown) => value is T

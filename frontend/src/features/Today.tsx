@@ -7,7 +7,7 @@ import { WeightLink, WorkoutError, WorkoutLoading, workoutStats } from '../compo
 import { useToday } from '../lib/date'
 import { courseTest, courseTestUrl } from '../lib/environment'
 import { href } from '../lib/router'
-import { dayText, useSchedule } from '../lib/schedule'
+import { dayText, useGoalProgress, useSchedule, weekStart } from '../lib/schedule'
 import { useLibrary } from '../lib/workouts'
 import { StartButton } from './Direct'
 import { RecordingRows } from './Reports'
@@ -16,15 +16,16 @@ import { TodayGoal } from './TodayGoal'
 export function Today({ profile }: { profile: string }) {
   const today = useToday()
   const { state, reload } = useLibrary(profile)
+  const progress = useGoalProgress(profile, today)
   const planning = useSchedule(profile)
   const week = planning.state.status === 'ok' ? planning.state.data : undefined
   const planned = week?.plan?.sessions.find(item => item.day === week.today)
-  const next = week?.plan?.sessions.find(item => item.status === 'planned')
+  const next = (progress.state.status === 'ok' ? progress.state.data.next_session : null) ?? week?.plan?.sessions.find(item => item.status === 'planned')
   const manual = state.status === 'ok' ? state.data.workouts.find(w => w.id === state.data.selected_id) : undefined
   const selected = planned ? planned.status === 'planned' ? planned.workout : null : manual
   const sessionLink = planned?.status === 'in_progress' ? href.direct
     : planned?.report ? href.report(planned.report.id) : planned ? href.planning
-    : selected ? href.workout(selected.id) : next && week ? href.planningWeek(week.week, next.day) : href.library
+    : selected ? href.workout(selected.id) : next ? href.planningWeek(weekStart(next.day), next.day) : href.library
   const sessionAction = planned?.status === 'in_progress' ? 'Revenir au Direct'
     : planned?.report ? 'Voir le bilan' : planned ? 'Voir dans le planning' : selected ? 'Voir les détails' : next ? 'Voir dans le planning' : 'Choisir une séance'
   const heading = planned ? 'Prévue aujourd’hui' : selected ? 'Séance libre choisie' : next ? 'Prochaine séance' : 'Séance du jour'
@@ -41,7 +42,7 @@ export function Today({ profile }: { profile: string }) {
                 <div className="today-cover-content">
                   <h3>{planned?.name ?? selected?.name ?? next?.name ?? 'Aucune séance prévue aujourd’hui'}</h3>
                   {!planned && next && <a className="inline-flex min-h-11 items-center gap-2 text-subhead font-semibold text-accent"
-                    href={href.planningWeek(week!.week, next.day)}><CalendarDays size={16} />{dayText(next.day, true)}{selected ? ' · ' + next.name : ''}</a>}
+                    href={href.planningWeek(weekStart(next.day), next.day)}><CalendarDays size={16} />{dayText(next.day, true)}{selected ? ' · ' + next.name : ''}</a>}
                   <div className="today-actions">
                     {selected && <StartButton profile={profile} workout={selected} />}
                     <a href={sessionLink} className={selected ? 'today-detail-link' : 'today-choose'}>
@@ -60,7 +61,7 @@ export function Today({ profile }: { profile: string }) {
           </>}
       </section>
       <div className="grid min-w-0 content-start gap-7">
-        <TodayGoal profile={profile} today={today} />
+        <TodayGoal profile={profile} today={today} progress={progress} />
         <section aria-label="Planning">
           <SectionHeader title="Planning" />
           {planning.state.status === 'error' ? <WorkoutError message={planning.state.message} retry={planning.reload} />

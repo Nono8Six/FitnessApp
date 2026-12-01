@@ -52,6 +52,13 @@ def read_progress(profile_id: str, request: Request,
         return {"goal": data["active_training_goal"], "next_session": upcoming, **data["goal_progress"]}
 
 
+@router.get("/trend")
+def trend(profile_id: str, request: Request):
+    runtime = request.app.state.coach
+    with goal_storage(), runtime.database.transaction() as session:
+        return progress.five_weeks(session, profile_id, runtime.simulation)
+
+
 @router.post("/suggest")
 async def suggest(profile_id: str, draft: goal_guidance.Request, request: Request) -> goal_guidance.Advice:
     runtime = request.app.state.coach

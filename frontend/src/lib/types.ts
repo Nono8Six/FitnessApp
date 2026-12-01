@@ -14,6 +14,7 @@ export interface Block {
 }
 
 export interface Sample {
+  break_before?: boolean
   t: number
   target: number
   target_incline?: number

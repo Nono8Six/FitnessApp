@@ -51,6 +51,23 @@ class TrainingGoal(Base):
     revision: Mapped[int]
 
 
+class OutdoorActivity(Base):
+    __tablename__ = "outdoor_activities"
+    __table_args__ = (Index("ix_outdoor_profile_mode_day", "profile_id", "mode", "day"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    mode: Mapped[str] = mapped_column(String(12))
+    day: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(80))
+    minutes: Mapped[int]
+    km: Mapped[float | None]
+    feeling: Mapped[int | None]
+    linked_id: Mapped[str | None] = mapped_column(String(32))
+    revision: Mapped[int]
+    updated_at: Mapped[str] = mapped_column(String(40))
+
+
 class TrainingWeek(Base):
     __tablename__ = "training_weeks"
 

@@ -16,9 +16,10 @@ def detail(session, profile, identifier, mode):
     row = service.owned(session, profile, identifier)
     if row.mode != mode:
         raise service.RecordingNotFound(identifier)
-    data = service.read(session, profile, identifier)
-    return {k: v for k, v in data.items() if k not in {'samples', 'events'}} | {
-        'source': link(row), 'events': data['events'][-20:], 'events_partial': len(data['events']) > 20,
+    calculated = service.analysis(session, row)
+    events = service.event_page(session, row, limit=20, latest=True)
+    return {**service.metadata(row), "metrics": calculated["metrics"], "raw_count": calculated["raw_count"],
+        'source': link(row), 'events': events['items'], 'events_partial': events['next'] is not None,
         'note': 'Calories estimées sur mesures disponibles ; le ressenti reste une déclaration.'}
 
 

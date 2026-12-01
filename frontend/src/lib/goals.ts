@@ -112,3 +112,12 @@ export const saveGoal = (profile: string, body: TrainingGoal) =>
   api(goalUrl(profile), { method: 'PATCH', body, validate: isGoal })
 export const suggestGoal = (profile: string, body: GoalDraft & { clarification?: string }) =>
   api(`${goalUrl(profile)}/suggest`, { method: 'POST', body, validate: isAdvice, timeout: 50_000 })
+
+export interface TrendWeek { week: string; through: string; planned: number; sessions: number; active_minutes: number; observations: (GoalObservation & { partial: boolean })[] }
+interface Trend { weeks: TrendWeek[]; phase: { until: string; focus: string; checkpoint?: string | null } | null }
+export const readTrend = (profile: string) => api(`${goalUrl(profile)}/trend`, {
+  timeout: 15000, validate: (v): v is Trend => isRecord(v) && Array.isArray(v.weeks) && v.weeks.length === 5 &&
+    v.weeks.every(w => isRecord(w) && isDay(w.week) && isDay(w.through) && isNumber(w.active_minutes) && isNumber(w.sessions) && isNumber(w.planned)
+      && Array.isArray(w.observations) && w.observations.every(o => isRecord(o) && typeof o.partial === 'boolean' && isObservation(o))) &&
+    (v.phase === null || isRecord(v.phase) && isDay(v.phase.until) && typeof v.phase.focus === 'string' && (v.phase.checkpoint == null || typeof v.phase.checkpoint === 'string')),
+})

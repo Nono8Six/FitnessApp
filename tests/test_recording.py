@@ -80,6 +80,16 @@ class CalculationTests(unittest.TestCase):
         self.assertEqual(direct.result(10800)["energy"], m["energy"])
         self.assertEqual(direct.result(10800)["speed_avg"], m["speed_avg"])
 
+    def test_chart_reduction_keeps_spikes_gaps_nulls_and_applied_transitions(self):
+        points = [(i + (5 if i >= 60 else 0), i, i, "running", int(i >= 80),
+                   None if 30 <= i <= 33 else 11 if i == 16 else 5, 3 if i == 18 else 1,
+                   5, 1, 5 if i < 80 else 6, 1) for i in range(160)]
+        compact, gaps = service.chart_points(points, 24)
+        self.assertEqual(gaps, [60])
+        self.assertTrue({0, 16, 18, 29, 30, 33, 34, 59, 60, 79, 80, 159}.issubset({p[1] for p in compact}))
+        self.assertLess(len(compact), len(points))
+        self.assertEqual(service.chart_points(points, 0)[0], points)
+
     def test_no_data_never_becomes_zero(self):
         m = self.calculate([], 0)
         self.assertIsNone(m["speed_avg"])
@@ -227,6 +237,13 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.get(path.replace("arnaud", "ophelie")).status_code, 404)
         self.assertEqual(client.patch(path.replace("arnaud", "ophelie") + "/feeling", json={"feeling": 7}).status_code, 404)
         self.assertEqual(client.get("/api/profiles/ophelie/recordings").json()["items"], [])
+        full = client.get(path).json()
+        compact = client.get(path + "?view=summary&width=150").json()
+        self.assertEqual(compact["metrics"], full["metrics"])
+        self.assertEqual(compact["sample_count"], len(full["samples"]))
+        self.assertEqual(compact["event_count"], len(full["events"]))
+        self.assertEqual(client.get(path + "/events").json()["items"], full["events"][:50])
+        self.assertEqual(client.get(path.replace("arnaud", "ophelie") + "/events").status_code, 404)
         for bad in [0, 11, True, "7", 7.5]:
             self.assertEqual(client.patch(path + "/feeling", json={"feeling": bad}).status_code, 422)
         for good in [1, 10, None, 7]:

@@ -13,7 +13,7 @@ from . import goals, schedule
 
 def _history(session, profile, mode, weeks):
     planned = {}
-    history = []
+    history = schedule.free_activities(session, profile, mode)
     for week in weeks:
         for entry in week["sessions"]:
             if entry["report"]:
@@ -167,6 +167,42 @@ def recent_training(history, weeks, today):
     for bucket in buckets.values():
         bucket["active_minutes"] = round(bucket["active_minutes"], 2)
     return {"weeks": list(buckets.values()), "latest_sessions": recent[-5:]}
+
+
+def five_weeks(session, profile, simulation):
+    today = schedule.local_day()
+    start = schedule.monday(today) - timedelta(weeks=4)
+    goal = goals.read(session, profile)
+    weeks = schedule.coach_context(session, profile, simulation)
+    history = _history(session, profile, "simulation" if simulation else "reel", weeks)
+    buckets = {w["week"]: {**w, "planned": 0, "observations": []} for w in recent_training(history, weeks, today)["weeks"]}
+    phase = None
+    for week in weeks:
+        if week["week"] in buckets:
+            buckets[week["week"]]["planned"] = len(week["sessions"])
+        if goal and week["goal_revision"] == goal.revision and week["week"] == schedule.monday(today).isoformat():
+            phase = next((p for p in week["phases"] if p["until"] >= today.isoformat()), None)
+    selected = [i for i in history if start.isoformat() <= i["day"] <= today.isoformat()
+                and i["status"] in {"done", "shortened"} and i["active_s"] > 0]
+    treadmill = {i["id"]: i for i in selected if i["venue"] == "treadmill"}
+    if treadmill:
+        rows = session.execute(select(RecordedEntry.session_id, RecordedEntry.data).where(
+            RecordedEntry.kind == "sample", RecordedEntry.session_id.in_(treadmill)).order_by(
+            RecordedEntry.session_id, RecordedEntry.seq))
+        for identifier, points in groupby(rows, key=lambda row: row.session_id):
+            distance = Distance()
+            for a, b in pairwise(row.data for row in points):
+                distance.add(a, b)
+            result = distance.result()
+            item = treadmill[identifier]
+            if result["distance_m"] is not None:
+                item["distance_km"] = result["distance_m"] / 1000
+                item["partial"] = result["distance_quality"] != "complete" or bool(item["lost_entries"]) or distance.valid_s + .03 < item["active_s"]
+    for item in selected:
+        bucket = buckets[schedule.monday(date.fromisoformat(item["day"])).isoformat()]
+        bucket["observations"].append({k: item[k] for k in ("id", "day", "name", "href", "status", "planned_id",
+            "active_s", "feeling", "venue")} | {"value": item.get("distance_km"), "partial": item.get("partial", False)})
+    return {"weeks": list(buckets.values()), "phase": phase}
 
 
 def context(session, profile, simulation, on: date | None = None):

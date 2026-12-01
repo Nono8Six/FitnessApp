@@ -85,3 +85,10 @@ def outdoor(profile_id: str, week: schedule.Day, entry_id: schedule.ID, body: sc
     runtime = request.app.state.coach
     with errors(), runtime.database.write() as session:
         return schedule.outdoor(session, profile_id, week, entry_id, body, runtime.simulation, active(request))
+
+
+@router.put("/activities/{identifier}")
+def save_activity(profile_id: str, identifier: schedule.ID, body: schedule.ActivityLog, request: Request):
+    runtime = request.app.state.coach
+    with errors(), runtime.database.write() as session:
+        return schedule.save_activity(session, profile_id, identifier, body, runtime.simulation, active(request))

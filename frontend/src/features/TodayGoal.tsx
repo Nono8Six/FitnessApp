@@ -6,7 +6,7 @@ import { Disclosure, Group, Row, SectionHeader, Skeleton, Tile } from '../compon
 import { WorkoutError } from '../components/WorkoutSummary'
 import { metrics, type GoalObservation, type GoalPeriod, type Metric, type Tracking, type TrainingGoal } from '../lib/goals'
 import { href } from '../lib/router'
-import { dayText, useGoalProgress } from '../lib/schedule'
+import { dayText, useGoalProgress, useTrend } from '../lib/schedule'
 import { GoalEditor } from './TrainingGoal'
 
 const dates = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -65,8 +65,38 @@ function PeriodResult({ period, rule }: { period: GoalPeriod; rule: Tracking }) 
   </>
 }
 
-export function TodayGoal({ profile, today }: { profile: string; today: string }) {
-  const { state, reload } = useGoalProgress(profile, today)
+function WeeklyTrend({ profile, today }: { profile: string; today: string }) {
+  const { state, reload } = useTrend(profile, today)
+  if (state.status === 'error') return <WorkoutError message={state.message} retry={reload} />
+  if (state.status === 'loading') return <Skeleton label="Chargement des cinq semaines" />
+  const { weeks, phase } = state.data
+  const peak = Math.max(1, ...weeks.map(w => w.active_minutes))
+  return <div className="px-4 pb-4">
+    {phase && <div className="mb-3 border-l-2 border-accent pl-3"><p className="text-headline">{phase.focus}</p>
+      <p className="text-footnote text-label-2">Point d’étape le {dayText(phase.until)}{phase.checkpoint && ` · ${phase.checkpoint}`}</p></div>}
+    {weeks.slice().reverse().map(w => {
+      const known = w.observations.filter(o => o.value != null).sort((a, b) => b.value! - a.value!)
+      const feelings = w.observations.flatMap(o => o.feeling === null ? [] : [o.feeling])
+      return <details key={w.week} className="border-t border-sep py-1">
+        <summary className="cursor-pointer py-2 text-subhead"><strong>Semaine du {dayText(w.week)}</strong>
+          <span className="num float-right text-time">{number.format(w.active_minutes)} min</span>
+          <span aria-hidden className="my-1.5 block h-1 rounded bg-fill-3"><span className="block h-full rounded bg-time" style={{ width: `${100 * w.active_minutes / peak}%` }} /></span>
+          <span className="text-footnote text-label-2">{w.sessions} réalisée{w.sessions > 1 ? 's' : ''} · {w.planned} prévue{w.planned > 1 ? 's' : ''}</span></summary>
+        {w.sessions ? <><p className="text-footnote text-label-2">Plus longue distance connue · {known.length
+          ? <a href={known[0].href} className="font-semibold text-accent underline" aria-label={`Voir ${known[0].name}, ${number.format(known[0].value!)} km`}>{number.format(known[0].value!)} km</a>
+          : 'indisponible'}
+          {known.length > 0 && (known.length < w.sessions || known.some(o => o.partial)) && ' (données partielles)'}<br />
+          Ressenti moyen · {feelings.length ? `${(feelings.reduce((a, b) => a + b, 0) / feelings.length).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}/10 sur ${feelings.length} avis` : 'non renseigné'}</p>
+          {w.observations.map(o => <Row key={o.id} title={o.name} subtitle={observationText(o, 'observations', false)} href={o.href} />)}</>
+          : <p className="pb-2 text-footnote text-label-2">Aucune séance enregistrée cette semaine.</p>}
+      </details>
+    })}
+  </div>
+}
+
+export function TodayGoal({ profile, today, progress }: { profile: string; today: string; progress: ReturnType<typeof useGoalProgress> }) {
+  const { state, reload } = progress
+  const [trendOpen, setTrendOpen] = useState(false)
   const [editing, setEditing] = useState<TrainingGoal | null>()
   const [notice, setNotice] = useState('')
   const data = state.status === 'ok' ? state.data : undefined
@@ -97,6 +127,8 @@ export function TodayGoal({ profile, today }: { profile: string; today: string }
           title="Faire le point avec le coach" href={href.coachProgress} />
       </>}
     </Group>}
+    {data && <Disclosure title="Ma progression sur cinq semaines" className="mt-3" onToggle={setTrendOpen}>
+      {trendOpen && <WeeklyTrend profile={profile} today={today} />}</Disclosure>}
     <span role="status" className="sr-only">{notice}</span>
     {editing !== undefined && <GoalEditor profile={profile} goal={editing} close={() => setEditing(undefined)}
       reload={refresh} saved={() => { setNotice('Objectif enregistré.'); refresh() }} />}

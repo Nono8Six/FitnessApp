@@ -44,12 +44,14 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 - [x] Une séance écourtée ou hors programme contribue selon le repère confirmé. Une séance manquée reste visible au planning. Les séances simulées restent séparées des résultats réels.
 - [x] Pour la course en continu, afficher une durée seulement quand les mesures établissent la continuité. Si un bilan est incomplet, expliquer ce qui manque. Une estimation du temps couru n’est jamais présentée comme une mesure.
 - [x] Une séance difficile ou manquée mène à une proposition expliquée, vérifiable dans le planning, avec confirmation avant modification.
-- [ ] Vérifier sur deux profils avec le même événement et des niveaux différents que les séances, bilans et progrès correspondent au profil affiché.
+- [x] Deux profils préparant le même 10 km avec des séances et durées distinctes retrouvent chacun leur planning, leur bilan et leur progression. Vérification avec propositions de coach déterministes et changement de profil dans Chrome.
 
 ## 4. Améliorations après audit
 
 - Synchronisation sortante Foulée retirée, données existantes conservées. Brouillons de séance repris par profil et version. L’accueil distingue une sélection libre d’une séance prévue. Un changement de profil depuis un bilan ouvre son historique.
 
+- Le Planning permet de déclarer une sortie dehors et de la rattacher à un créneau du même jour. Le bilan de cinq semaines relie les durées, distances et ressentis aux séances sources. Avant validation du programme, la comparaison indique les changements et regroupe les séances conservées.
+- Le bilan écourté compare durée active et durée prévue. Il ouvre la discussion sur la séance ou la révision du programme accepté. Les courbes sont adaptées à la largeur, les mesures détaillées et le journal se chargent à la demande. Les métriques des bilans clôturés sont réutilisées par le coach.
 - L’outil Windows **Sauvegardes Fitness.cmd** copie la base du mode choisi et permet de restaurer un fichier vérifié, serveur arrêté. Une copie préalable protège les données remplacées.
 
 **Plan général archivé.** Les autres briques de FitnessApp restent consultables dans le [plan V1 général du 27 novembre](https://github.com/Nono8Six/FitnessApp/blob/4804a3e923ff6568bea9502f88e34e88f28eef97/PLAN_V1_FITNESS_APP.md).
