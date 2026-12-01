@@ -24,22 +24,24 @@ export function Today({ profile }: { profile: string }) {
   const selected = planned ? planned.status === 'planned' ? planned.workout : null : manual
   const sessionLink = planned?.status === 'in_progress' ? href.direct
     : planned?.report ? href.report(planned.report.id) : planned ? href.planning
-    : selected ? href.workout(selected.id) : href.library
+    : selected ? href.workout(selected.id) : next && week ? href.planningWeek(week.week, next.day) : href.library
   const sessionAction = planned?.status === 'in_progress' ? 'Revenir au Direct'
-    : planned?.report ? 'Voir le bilan' : planned ? 'Voir dans le planning' : selected ? 'Voir les détails' : 'Choisir une séance'
-  const heading = planned && planned.status !== 'planned' ? 'Séance du jour'
-    : planned || selected ? 'Prochaine séance' : 'Séance du jour'
+    : planned?.report ? 'Voir le bilan' : planned ? 'Voir dans le planning' : selected ? 'Voir les détails' : next ? 'Voir dans le planning' : 'Choisir une séance'
+  const heading = planned ? 'Prévue aujourd’hui' : selected ? 'Séance libre choisie' : next ? 'Prochaine séance' : 'Séance du jour'
   return <Page title="Aujourd’hui" subtitle={today}>
     <div className="today-layout">
       <section aria-label={heading}>
         {planning.state.status === 'loading' || !planned && state.status === 'loading' ? <WorkoutLoading />
+          : planning.state.status === 'error' ? <WorkoutError message={planning.state.message} retry={planning.reload} />
           : !planned && state.status === 'error' ? <WorkoutError message={state.message} retry={reload} />
           : <>
             <div className="today-session">
               <div className="today-cover">
                 <h2 className="flex items-center gap-2 text-footnote font-semibold"><RunIcon size={20} className="text-accent" />{heading}</h2>
                 <div className="today-cover-content">
-                  <h3>{planned?.name ?? selected?.name ?? 'Aucune séance prévue aujourd’hui'}</h3>
+                  <h3>{planned?.name ?? selected?.name ?? next?.name ?? 'Aucune séance prévue aujourd’hui'}</h3>
+                  {!planned && next && <a className="inline-flex min-h-11 items-center gap-2 text-subhead font-semibold text-accent"
+                    href={href.planningWeek(week!.week, next.day)}><CalendarDays size={16} />{dayText(next.day, true)}{selected ? ' · ' + next.name : ''}</a>}
                   <div className="today-actions">
                     {selected && <StartButton profile={profile} workout={selected} />}
                     <a href={sessionLink} className={selected ? 'today-detail-link' : 'today-choose'}>

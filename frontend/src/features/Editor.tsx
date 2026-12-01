@@ -7,7 +7,7 @@ import { WorkoutError, WorkoutLoading, WorkoutSummary } from '../components/Work
 import { errorMessage } from '../lib/api'
 import { clock, dec1 } from '../lib/format'
 import { href, navigate } from '../lib/router'
-import { GOALS, LEVELS, isHard, isRepeat, KIND_LABEL, readWorkout, saveWorkout, usePreview, type Goal, type Level, type Item, type LoadState, type Step, type Workout, type WorkoutInput } from '../lib/workouts'
+import { GOALS, LEVELS, isWorkoutInput, isHard, isRepeat, KIND_LABEL, readWorkout, saveWorkout, usePreview, type Goal, type Level, type Item, type LoadState, type Step, type Workout, type WorkoutInput } from '../lib/workouts'
 import { acceptWorkoutProposal, readWorkoutProposal, type WorkoutProposal } from '../lib/coach'
 import { WorkoutDifferences } from '../components/WorkoutProposal'
 
@@ -76,12 +76,36 @@ let nextKey = 0
 const entry = (value: Item, initiallyOpen = true) => ({ key: ++nextKey, value, initiallyOpen })
 const newStep = (): Step => ({ kind: 'steady', sec: 300, speed: 5, incline: 0 })
 
+const drafts = new Map<string, WorkoutInput>()
+
+function readDraft(key: string) {
+  const local = drafts.get(key)
+  if (local) return local
+  try {
+    const raw = sessionStorage.getItem(key)
+    const value: unknown = raw && JSON.parse(raw)
+    if (isWorkoutInput(value)) return value
+  } catch (error) { console.warn('Lecture du brouillon indisponible', error) }
+}
+
+function keepDraft(key: string, value?: WorkoutInput) {
+  if (value) drafts.set(key, value)
+  else drafts.delete(key)
+  try {
+    if (value) sessionStorage.setItem(key, JSON.stringify(value))
+    else sessionStorage.removeItem(key)
+  } catch (error) { console.warn('Le brouillon reste disponible dans cette page', error) }
+}
+
 function EditorForm({ profile, source, proposal, imported }: { profile: string; source?: Workout; proposal?: WorkoutProposal; imported?: WorkoutInput }) {
   const initial = proposal?.workout ?? source ?? imported
-  const [name, setName] = useState(initial?.name ?? '')
-  const [goal, setGoal] = useState<Goal | null>(initial?.goal ?? null)
-  const [level, setLevel] = useState<Level | null>(initial?.level ?? null)
-  const [entries, setEntries] = useState(() => (initial?.items ?? [newStep()]).map((item, index) => entry(item, index === 0)))
+  const key = `fitness.editor.${location.pathname}.${profile}.${source ? source.id + '.' + source.version : proposal?.id ?? (imported ? 'import.' + JSON.stringify(imported) : 'new')}`
+  const [restored] = useState(() => readDraft(key))
+  const starting = restored ?? initial
+  const [name, setName] = useState(starting?.name ?? '')
+  const [goal, setGoal] = useState<Goal | null>(starting?.goal ?? null)
+  const [level, setLevel] = useState<Level | null>(starting?.level ?? null)
+  const [entries, setEntries] = useState(() => (starting?.items ?? [newStep()]).map((item, index) => entry(item, index === 0)))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const mounted = useRef(true)
@@ -100,6 +124,13 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty])
+  useEffect(() => {
+    keepDraft(key, dirty ? { name, items: entries.map(e => e.value), goal, level } : undefined)
+  }, [key, name, entries, goal, level, dirty])
+  const discard = () => {
+    keepDraft(key)
+    navigate(proposal ? href.coachConversation(proposal.conversation_id) : href.myWorkouts)
+  }
   const update = (index: number, value: Item) => setEntries(list => list.map((e, i) => i === index ? { ...e, value } : e))
   const move = (index: number, offset: number) => setEntries(list => {
     const result = [...list]; [result[index], result[index + offset]] = [result[index + offset], result[index]]; return result
@@ -109,6 +140,7 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
     setSaving(true); setError('')
     try {
       const saved = proposal ? await acceptWorkoutProposal(profile, proposal.id, input) : await saveWorkout(profile, input, source)
+      keepDraft(key)
       if (mounted.current) navigate(href.workout(saved.id))
     } catch (e) {
       console.warn('Fitness : enregistrement de séance impossible', e)
@@ -118,6 +150,10 @@ function EditorForm({ profile, source, proposal, imported }: { profile: string; 
   return <Page title={proposal ? 'Modifier la proposition' : source ? 'Modifier la séance' : 'Nouvelle séance'} subtitle={imported ? 'Importée depuis Foulée' : undefined} showAvatar={false} back={{ label: proposal ? 'Coach' : 'Séances', href: proposal ? href.coachConversation(proposal.conversation_id) : source ? href.workout(source.id) : href.myWorkouts }}
     trailing={<button className="pressable h-11 text-headline text-accent disabled:text-label-3" disabled={saving || preview.status !== 'ok' || (!dirty && !proposal)}
       onClick={() => void save()}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>}>
+    {dirty && <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 border-b border-sep text-footnote text-label-2">
+      <span>{restored ? 'Brouillon repris' : 'Brouillon sur cet appareil'}</span>
+      <button type="button" disabled={saving} onClick={discard} className="min-h-11 text-subhead text-accent">Abandonner le brouillon</button>
+    </div>}
     <fieldset disabled={saving} className="grid min-w-0 gap-7 desk:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] desk:items-start">
       <div className="min-w-0 desk:col-start-1 desk:row-start-1">
         <label className="block overflow-hidden rounded-[16px] bg-surface focus-within:ring-1 focus-within:ring-accent">

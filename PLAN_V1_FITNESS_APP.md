@@ -46,4 +46,8 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 - [x] Une séance difficile ou manquée mène à une proposition expliquée, vérifiable dans le planning, avec confirmation avant modification.
 - [ ] Vérifier sur deux profils avec le même événement et des niveaux différents que les séances, bilans et progrès correspondent au profil affiché.
 
+## 4. Améliorations après audit
+
+- Synchronisation sortante Foulée retirée, données existantes conservées. Brouillons de séance repris par profil et version. L’accueil distingue une sélection libre d’une séance prévue. Un changement de profil depuis un bilan ouvre son historique.
+
 **Plan général archivé.** Les autres briques de FitnessApp restent consultables dans le [plan V1 général du 27 novembre](https://github.com/Nono8Six/FitnessApp/blob/4804a3e923ff6568bea9502f88e34e88f28eef97/PLAN_V1_FITNESS_APP.md).

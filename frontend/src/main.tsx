@@ -55,13 +55,11 @@ function App() {
     if (previousProfile.current && previousProfile.current !== profile?.id) {
       if (route.name === 'coach') navigate(href.coach)
       if (route.name === 'editor' || route.name === 'workout') navigate(href.library)
+      if (route.name === 'report' || (route.name === 'recordings' && route.workoutId)) navigate(href.recordings)
       if (route.name === 'planning' && route.report) navigate(href.planning)
     }
     previousProfile.current = profile?.id
   }, [profile?.id, route.name])
-  useEffect(() => {
-    if (!editingImport) setFouleeImport(undefined)
-  }, [editingImport])
   const openImportedWorkout = (workout: WorkoutInput) => {
     if (!profile) return
     setFouleeImport({ profile: profile.id, workout })
