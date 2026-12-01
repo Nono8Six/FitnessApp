@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection } from '@dnd-kit/core'
-import { GripVertical } from 'lucide-react'
+import { GripHorizontal } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button, Sheet } from '../../components/ui'
 import { KIND_LABEL } from '../../lib/workouts'
@@ -24,13 +24,13 @@ export function DropBand({ id, place, half, level }: { id: string; place: Place;
   return <span aria-hidden ref={setNodeRef} className={`sequence-drop-band drop-${half} drop-${level}`} data-over={isOver || undefined} />
 }
 
-export function MoveHandle({ entry, position, number, disabled, onChoose }: {
-  entry: Entry; position: string; number?: number; disabled?: boolean; onChoose: () => void
+export function MoveHandle({ entry, position, disabled, onChoose }: {
+  entry: Entry; position: string; disabled?: boolean; onChoose: () => void
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: entry.key, disabled, attributes: { roleDescription: 'poignée de déplacement' }, data: { cycle: isCycle(entry), entry } })
   return <button type="button" ref={setNodeRef} {...attributes} {...listeners} disabled={disabled}
-    aria-label={`Déplacer ${position} · ${name(entry)}`} onClick={onChoose} className="sequence-grip timeline-grip" data-dragging={isDragging || undefined}>
-    {number !== undefined && <span aria-hidden>{String(number).padStart(2, '0')}</span>}<GripVertical size={18} aria-hidden />
+    aria-label={`Déplacer ${position} · ${name(entry)}`} onClick={onChoose} className="timeline-grip" data-dragging={isDragging || undefined}>
+    <GripHorizontal size={17} aria-hidden />
   </button>
 }
 
@@ -64,10 +64,10 @@ export function SequenceDrag({ entries, onMove, children }: { entries: Entry[]; 
       {active && !isCycle(active) && entries.some(e => isCycle(e) && e.steps.includes(active)) && <EndOfSession index={entries.length} />}
     </div>
     <DragOverlay dropAnimation={null} style={{ pointerEvents: 'none' }}>
-      {active && <div className="moving-grip"><GripVertical size={20} /></div>}
+      {active && <div className="moving-grip"><GripHorizontal size={20} /></div>}
     </DragOverlay>
     {active && <div className="sequence-drop-hint" data-blocked={outcome?.error ? true : undefined}>
-      <GripVertical size={18} aria-hidden /><div><strong>{name(active)}</strong><span>{hint}</span></div>
+      <GripHorizontal size={18} aria-hidden /><div><strong>{name(active)}</strong><span>{hint}</span></div>
     </div>}
   </DndContext>
 }

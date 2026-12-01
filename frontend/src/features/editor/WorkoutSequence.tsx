@@ -16,7 +16,7 @@ const phases: Phase[] = ['warmup', 'repeat', 'run', 'recover', 'steady', 'cooldo
 const titles = { ...KIND_LABEL, repeat: 'Répétition' }
 const label = (entry: Entry) => isCycle(entry) ? 'Répétition' : KIND_LABEL[entry.step.kind]
 const time = (sec: number) => Number.isFinite(sec) && sec >= 0 ? clock(sec) : '—'
-const target = (n: number) => Number.isFinite(n) ? dec1(n) : '—'
+const target = (n: number) => Number.isInteger(n) ? String(n) : Number.isFinite(n) ? dec1(n) : '—'
 const isStep = (e: Entry): e is StepEntry => !isCycle(e)
 const count = (n: number) => Number.isInteger(n) && n > 0 ? n : '—'
 
@@ -50,12 +50,15 @@ function SequenceLine({ entry, position, issue, onEdit, menu, handle, children }
   return <div className="sequence-line">
     {handle}
     <button id={'edit-block-' + entry.key} type="button" className="sequence-open" onClick={onEdit} aria-label={`Modifier ${position} · ${label(entry)}`} aria-describedby={`summary-block-${entry.key} duration-block-${entry.key}`}>
-      <PhaseIcon phase={cycle ? 'repeat' : entry.step.kind} />
-      <span className="min-w-0 flex-1">
-        <strong>{cycle ? `Répéter ${count(entry.repeat)} fois` : label(entry)}</strong>
-        <small id={'summary-block-' + entry.key}>{cycle ? <><span className="sr-only">{count(entry.repeat)} tours · </span>{entry.steps.length} étape{entry.steps.length > 1 ? 's' : ''} par tour</> : `${target(entry.step.speed)} km/h · ${target(entry.step.incline)} %`}{issue && <span className="text-red"> · À corriger</span>}</small>
-      </span>
+      <strong className="sequence-name">{label(entry)}</strong>
       <span id={'duration-block-' + entry.key} className="sequence-duration">{time(seconds(entry))}</span>
+      <span className="sequence-details" id={'summary-block-' + entry.key}>
+        {cycle ? <>
+          <span className="sequence-tours"><Repeat2 size={13} aria-hidden />{count(entry.repeat)} tour{entry.repeat === 1 ? '' : 's'}</span>
+          {' '}<span>de {entry.steps.length} étape{entry.steps.length === 1 ? '' : 's'}</span>
+        </> : <><span>{target(entry.step.speed)} km/h</span><span>pente {target(entry.step.incline)} %</span></>}
+        {issue && <span className="text-red">À corriger</span>}
+      </span>
     </button>
     {menu}
     {children}
@@ -122,9 +125,9 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     const position = container ? `l’étape ${i + 1} du cycle` : `le bloc ${i + 1}`
     const edit = () => { focusKey.current = e.key; setPanel({ type: 'edit', key: e.key, parent: parentKey }) }
     return <SequenceLine entry={e} position={position} issue={hasIssue(path(i, container))} onEdit={edit}
-      handle={<MoveHandle entry={e} position={position} number={container ? undefined : i + 1} disabled={!container && entries.length === 1}
+      handle={<MoveHandle entry={e} position={position} disabled={!container && entries.length === 1}
         onChoose={() => setChoosing(e)} />}
-      menu={<Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={19} />} items={[
+      menu={<Menu label={`Actions pour ${position}`} className="sequence-icon-button" button={<Ellipsis size={17} />} items={[
         { label: 'Insérer avant', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => openAdd(i, container) },
         { label: 'Insérer après', icon: <ListPlus size={17} />, disabled: remaining < tours(container), onSelect: () => openAdd(i + 1, container) },
         { label: 'Dupliquer', icon: <Copy size={17} />, disabled: remaining < reservedSegments(e) * tours(container), onSelect: () => {
@@ -163,11 +166,11 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     <Plus size={17} />{container ? 'Ajouter au cycle' : 'Ajouter un bloc'}
   </button>
   const insertBetween = (index: number, container?: CycleEntry) => {
-    if (index === 0) return null
+    if (index === 0 || remaining < tours(container)) return null
     const position = container ? `les étapes ${index} et ${index + 1} de la répétition du bloc ${entries.indexOf(container) + 1}` : `les blocs ${index} et ${index + 1}`
     const description = `Insérer entre ${position}`
-    return <button type="button" className="sequence-insert" disabled={remaining < tours(container)} aria-label={description}
-      title={description} onClick={() => openAdd(index, container)}><Plus size={22} aria-hidden /></button>
+    return <button type="button" className="sequence-insert" aria-label={description}
+      title={description} onClick={() => openAdd(index, container)}><Plus size={16} aria-hidden /></button>
   }
   return <section aria-labelledby="sequence-title" className="workout-sequence">
     <div className="sequence-title"><h2 id="sequence-title">Déroulé</h2>{!!entries.length && addButton()}</div>
@@ -177,21 +180,21 @@ export function WorkoutSequence({ entries, onChange, preview, issues = [], pendi
     </div>}
     {!entries.length ? <><p className="mb-3 text-subhead text-label-2">Choisissez le premier bloc.</p><Palette cycle={false} available={120} onPick={phase => insert(phase, 0)} /></>
       : <>
-        <SequenceDrag entries={entries} onMove={move}><ol className="sequence-track">{entries.map((e, i) => <li key={e.key} className="sequence-node">
+        <SequenceDrag entries={entries} onMove={move}><ol className="sequence-track" data-full={remaining === 0 || undefined}>{entries.map((e, i) => <li key={e.key} className="sequence-node">
           {insertBetween(i)}
           <DropBand id={e.key + '-root-before'} half="top" level="root" place={{ parent: null, index: i }} />
           <DropBand id={e.key + '-root-after'} half="bottom" level="root" place={{ parent: null, index: i + 1 }} />
           <div className={cx('sequence-block', isCycle(e) && 'sequence-cycle')}>
             {renderLine(e, i)}
             {isCycle(e) && <div className="sequence-cycle-body">
-              <ol className="sequence-track">{e.steps.map((s, j) => <li key={s.key} className="sequence-node">{insertBetween(j, e)}{renderLine(s, j, e)}</li>)}</ol>
-              <div className="cycle-tools">{addButton(e)}
+              <ol className="sequence-track" data-full={remaining < tours(e) || undefined}>{e.steps.map((s, j) => <li key={s.key} className="sequence-node">{insertBetween(j, e)}{renderLine(s, j, e)}</li>)}</ol>
+              <div className="cycle-tools">{remaining >= tours(e) && addButton(e)}
                 <DropBand id={e.key + '-inside-last'} half="top" level="step" place={{ parent: e.key, index: e.steps.length }} />
               </div>
             </div>}
           </div>
         </li>)}</ol></SequenceDrag>
-        {entries.length > 3 && <div className="sequence-tail">{addButton()}</div>}
+        {entries.length > 6 && remaining > 0 && <div className="sequence-tail">{addButton()}</div>}
       </>}
     {remaining === 0 && <p className="mt-2 text-footnote text-label-2">120 segments maximum, répétitions comprises.</p>}
     {moveError && <p role="alert" className="mt-2 text-footnote text-red">{moveError}</p>}
