@@ -2,7 +2,7 @@ import { ChevronRight, Flame, Mountain } from 'lucide-react'
 import { ProgrammeMini } from './charts'
 import { RunIcon } from './Icons'
 import { Glyph } from './ui'
-import { calories, clock, dec1 } from '../lib/format'
+import { calories, clock, dec1, formatDistance } from '../lib/format'
 import { GOALS, LEVELS, type Preview, type WorkoutInput } from '../lib/workouts'
 
 type CardData = WorkoutInput & Preview
@@ -38,9 +38,10 @@ export function WorkoutCard({ data: p, description, showChevron = true, showGoal
 
 export function WorkoutMetrics({ summary }: { summary: Preview['summary'] }) {
   const energy = calories(summary.energy)
+  const distance = formatDistance(summary.km)
   return <dl className="workout-card-stats num">
     <div><dt>Durée</dt><dd className="text-time">{clock(summary.sec)}</dd></div>
-    <div><dt>Distance</dt><dd className="text-distance">{dec1(summary.km)} <small>km</small></dd></div>
+    <div><dt>Distance</dt><dd className="text-distance">{distance.value} <small>{distance.unit}</small></dd></div>
     <div><dt>Kcal actives</dt><dd className={energy === null ? 'text-label-3' : 'text-energy'}>{energy ?? '--'}</dd></div>
   </dl>
 }

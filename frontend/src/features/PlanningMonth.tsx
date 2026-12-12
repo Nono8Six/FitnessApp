@@ -4,7 +4,7 @@ import { ArrowRight, ChevronRight } from 'lucide-react'
 import { createContext, useContext, useEffect, useLayoutEffect, useState } from 'react'
 import { Skeleton } from '../components/ui'
 import { WorkoutError } from '../components/WorkoutSummary'
-import { clock, dec2 } from '../lib/format'
+import { clock, distanceText } from '../lib/format'
 import { href } from '../lib/router'
 import { calendarByDay, dayText, monthText, shiftDay, shiftMonth, useScheduleMonth, weekStart,
   type CalendarActivity, type CalendarEntry, type CalendarItem, type EntryStatus } from '../lib/schedule'
@@ -54,7 +54,7 @@ function MonthDay({ day, entry, activities, today }: { day: string; entry?: Cale
         {report && <a className="planning-action pressable" href={href.report(report.id)}
           aria-label={`Voir le bilan de ${entry.name}`}>Voir le bilan<ChevronRight size={18} aria-hidden /></a>}
         {entry.manual && <p className="planning-description">{entry.manual.minutes} min réalisées
-          {entry.manual.km != null && ` · ${dec2(entry.manual.km)} km`}
+          {entry.manual.km != null && ` · ${distanceText(entry.manual.km)}`}
           {entry.manual.feeling != null && ` · Ressenti ${entry.manual.feeling}/10`}
         </p>}
       </> : activities.length === 0 && <p className="planning-description">Aucune séance ce jour.</p>}

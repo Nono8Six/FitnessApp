@@ -2,7 +2,7 @@ import { Bluetooth, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, Chevro
 import { memo, useEffect, useMemo, useState } from 'react'
 import { nearest, ProgrammeMini, TimeChart, usePlotHeight, type Series } from '../components/charts'
 import { Button, cx, Disclosure, Facts, Group, Segmented, Sheet } from '../components/ui'
-import { calories, clock, dec1, dec2 } from '../lib/format'
+import { calories, clock, dec1, formatDistance } from '../lib/format'
 import { currentMeasurement, inProgress, phaseLabel, prepareExecution, useExecution, type LiveSample, type Preparation, type Session } from '../lib/execution'
 import { errorMessage } from '../lib/api'
 import { href, navigate } from '../lib/router'
@@ -280,13 +280,14 @@ export function Direct() {
   const canPause = available && ['running', 'transitioning', 'adjusting'].includes(s.phase)
   const canResume = available && paused && (s.can_resume ?? s.owned_by_me) && s.restart_delay_s === 0 && speed === 0
   const kcal = calories(s.totals.energy)
-  const distance = available && (s.distance_quality === 'fresh' || s.distance_quality === 'partial') && s.distance_m !== null ? dec2(s.distance_m / 1000) : '—'
+  const distance = available && (s.distance_quality === 'fresh' || s.distance_quality === 'partial') && s.distance_m !== null
+    ? formatDistance(s.distance_m / 1000) : { value: '—', unit: 'km' }
   const duration = available ? clock(Math.floor(s.active_s)) : '—'
   const elapsed = block ? Math.max(0, Math.min(block.sec, s.active_s - block.start)) : 0
   const blockReadings = <BlockReadings speed={speed} remaining={available && block ? clock(Math.ceil(block.sec - elapsed)) : '—'} />
   const sessionReadings = <>
     <div><dt>Durée active</dt><dd className="num text-time" data-long={duration.length > 5 || undefined}>{duration}</dd></div>
-    <div><dt>Distance{s.distance_quality === 'partial' && ' partielle'}</dt><dd className="num text-distance" data-long={distance.length > 5 || undefined}>{distance}<small>km</small></dd></div>
+    <div><dt>Distance{s.distance_quality === 'partial' && ' partielle'}</dt><dd className="num text-distance" data-long={distance.value.length > 5 || undefined}>{distance.value}<small>{distance.unit}</small></dd></div>
   </>
   const canStop = available && !finished && s.phase !== 'unknown' && s.phase !== 'stopping' && e.pending !== 'stop'
   return <div className="live-screen">

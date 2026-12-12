@@ -181,6 +181,9 @@ Interdits : sous-titres marketing, mentions « démonstration » ou « fictif »
 
 ## 10. Composition des écrans
 
+- **Coach.** Hors ligne, la première vue indique comment activer le coach et donne accès aux séances, au planning et aux bilans. La saisie reste disponible. Chaque brouillon appartient à un profil et à une conversation ou à sa demande de départ. Un échec de lecture propose de réessayer.
+- **Mesures.** Sur la fiche, dans le Direct et dans le bilan, afficher les distances inférieures à un kilomètre en mètres. Distinguer une mesure partielle, une valeur absente et un zéro mesuré. Les comparaisons conservent la fourchette de calories quand la marche et la course restent possibles.
+
 - **Séances.** L’onglet ouvre **Mes séances**. Dans l’ordre par défaut, la séance libre choisie apparaît une seule fois, en tête, avec son profil et ses mesures. La recherche, les filtres et les tris par nom ou durée incluent toutes les séances du profil. Le menu de chaque séance donne accès à la modification, à la sélection libre, au coach, aux bilans, à la duplication et à la suppression avec confirmation. Le **Catalogue** regroupe les modèles par objectif. La cible et le niveau règlent leur aperçu avant l’ajout.
 - **Fiche de séance.** Le programme réunit les prévisions et le détail des segments. Le suivi rassemble bilans, ajustement avec le coach et historique des versions. Une ancienne version indique son état et permet de revenir à l’actuelle.
 - **Aujourd’hui.** Le nom, le démarrage, le détail et les mesures de la séance occupent un même ensemble. La grille de mesures passe à quatre colonnes dès que sa propre largeur le permet. Un objectif chiffré avec un résultat complet associe valeur, cible et anneau.

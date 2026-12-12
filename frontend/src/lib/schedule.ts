@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, isRecord } from './api'
+import { useToday } from './date'
 import { isItem, isWorkout, type Item, type Workout } from './workouts'
 import { isGoal, readGoalProgress, readTrend, type TrainingGoal } from './goals'
 
@@ -112,7 +113,7 @@ export const saveActivity = (profile: string, id: string, values: ManualReport &
 }) => api(`${path(profile)}/activities/${id}`, { method: 'PUT', body: values, validate: isSchedule })
 
 type State<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ok'; data: T }
-function useScheduleRead<T>(profile: string, period: string | undefined, read: (profile: string, period?: string) => Promise<T>) {
+function useScheduleRead<T>(profile: string, period: string | undefined, read: (profile: string, period?: string) => Promise<T>, day?: string) {
   const [state, setState] = useState<State<T>>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const revision = useRef(0)
@@ -128,7 +129,7 @@ function useScheduleRead<T>(profile: string, period: string | undefined, read: (
     load()
     document.addEventListener('visibilitychange', visibility)
     return () => { active = false; document.removeEventListener('visibilitychange', visibility) }
-  }, [profile, period, attempt, read])
+  }, [profile, period, attempt, read, day])
   return {
     state,
     reload: () => { setState({ status: 'loading' }); setAttempt(n => n + 1) },
@@ -136,8 +137,8 @@ function useScheduleRead<T>(profile: string, period: string | undefined, read: (
   }
 }
 
-export const useSchedule = (profile: string, week?: string) => useScheduleRead(profile, week, readSchedule)
-export const useScheduleMonth = (profile: string, month?: string) => useScheduleRead(profile, month, readScheduleMonth)
+export const useSchedule = (profile: string, week?: string) => useScheduleRead(profile, week, readSchedule, useToday())
+export const useScheduleMonth = (profile: string, month?: string) => useScheduleRead(profile, month, readScheduleMonth, useToday())
 // Un changement de jour relance la lecture. Le serveur fixe les bornes civiles.
 export const useGoalProgress = (profile: string, today: string) => useScheduleRead(profile, today, readGoalProgress)
 

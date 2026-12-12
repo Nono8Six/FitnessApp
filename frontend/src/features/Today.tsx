@@ -28,7 +28,10 @@ export function Today({ profile }: { profile: string }) {
     : selected ? href.workout(selected.id) : next ? href.planningWeek(weekStart(next.day), next.day) : href.library
   const sessionAction = planned?.status === 'in_progress' ? 'Revenir au Direct'
     : planned?.report ? 'Voir le bilan' : planned ? 'Voir dans le planning' : selected ? 'Voir les détails' : next ? 'Voir dans le planning' : 'Choisir une séance'
-  const heading = planned ? 'Prévue aujourd’hui' : selected ? 'Séance libre choisie' : next ? 'Prochaine séance' : 'Séance du jour'
+  const heading = planned ? {
+    planned: 'Prévue aujourd’hui', in_progress: 'Séance en cours', done: 'Séance terminée',
+    shortened: 'Séance écourtée', missed: 'Séance manquée',
+  }[planned.status] : selected ? 'Séance libre choisie' : next ? 'Prochaine séance' : 'Séance du jour'
   return <Page title="Aujourd’hui" subtitle={today}>
     <div className="today-layout">
       <section aria-label={heading}>
@@ -64,11 +67,10 @@ export function Today({ profile }: { profile: string }) {
         <TodayGoal profile={profile} today={today} progress={progress} />
         <section aria-label="Planning">
           <SectionHeader title="Planning" />
-          {planning.state.status === 'error' ? <WorkoutError message={planning.state.message} retry={planning.reload} />
-            : <Group><Row href={href.planning} leading={<Tile><CalendarDays size={18} aria-hidden /></Tile>}
+          <Group><Row href={href.planning} leading={<Tile><CalendarDays size={18} aria-hidden /></Tile>}
               title={week?.plan ? 'Cette semaine' : 'Mon planning'}
-              subtitle={next ? `${dayText(next.day, true)} · ${next.name}`
-                : week?.plan ? 'Voir les séances et leur suivi' : 'Préparer ma semaine avec le coach'} /></Group>}
+              subtitle={planning.state.status !== 'ok' ? undefined : next ? `${dayText(next.day, true)} · ${next.name}`
+                : week?.plan ? 'Voir les séances et leur suivi' : 'Préparer ma semaine avec le coach'} /></Group>
         </section>
         <section aria-label="Dernier bilan">
           <SectionHeader title="Dernier bilan" action="Voir tout" href={href.recordings} />

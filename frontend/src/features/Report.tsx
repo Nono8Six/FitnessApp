@@ -5,7 +5,7 @@ import { nearest, TimeChart, type Marker, type Series } from '../components/char
 import { Button, cx, Disclosure, Facts, Group, Metric, Row, Segmented, Skeleton, StatGrid, StatusLabel } from '../components/ui'
 import { WorkoutError } from '../components/WorkoutSummary'
 import { errorMessage } from '../lib/api'
-import { calories, clock, dec1, dec2 } from '../lib/format'
+import { calories, clock, dec1, formatDistance } from '../lib/format'
 import { href } from '../lib/router'
 import { phaseLabel, useExecution, type Phase } from '../lib/execution'
 import { readSummary, recordingEvents, recordingDate, recordingLabel, saveFeeling, type Recording, type RecordedEvent } from '../lib/recordings'
@@ -236,7 +236,7 @@ export function Report({ profile, id }: { profile: string; id: string }) {
           <div className={cx('report-duration', clock(m.active_s).length > 6 && 'is-long', clock(m.active_s).length > 8 && 'is-very-long')}><Metric label="Durée active" value={clock(m.active_s)} color={color('time')} size="lg" /></div>
           {m.active_s + 1 < data.workout.summary.sec && <p className="num mb-4 text-subhead text-label-2">sur {clock(data.workout.summary.sec)} prévues · {Math.round(100 * m.active_s / data.workout.summary.sec)} % réalisés</p>}
           <StatGrid compact stats={[
-            { label: 'Distance', value: m.distance_m === null ? null : dec2(m.distance_m / 1000), unit: 'km', color: color('distance') },
+            { label: 'Distance', ...(m.distance_m === null ? { value: null, unit: 'km' } : formatDistance(m.distance_m / 1000)), color: color('distance') },
             { label: 'Kcal actives', value: calories(m.energy), unit: 'kcal', color: color('energy') },
             { label: 'Vitesse moy.', value: m.speed_avg === null ? null : dec1(m.speed_avg), unit: 'km/h', color: color('speed') },
             { label: 'Pente moy.', value: m.incline_avg === null ? null : dec1(m.incline_avg), unit: '%', color: color('incline') },

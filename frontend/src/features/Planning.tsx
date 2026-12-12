@@ -6,7 +6,7 @@ import { Button, Chip, Disclosure, Group, Row, Segmented, Sheet, Skeleton } from
 import { WorkoutError, WorkoutSummary } from '../components/WorkoutSummary'
 import { WorkoutBlocks } from '../components/WorkoutBlocks'
 import { errorMessage } from '../lib/api'
-import { clock, dec2 } from '../lib/format'
+import { clock, distanceText } from '../lib/format'
 import { href, navigate } from '../lib/router'
 import { acceptSchedule, dayText, saveActivity, saveOutdoor, shiftDay, suggestSchedule, useSchedule, weekdayIndex, weekStart,
   type Availability, type CalendarActivity, type PlanDraft, type PlanEntry, type Schedule, type SchedulePhase, type SessionSpec } from '../lib/schedule'
@@ -263,9 +263,11 @@ function OutdoorSheet({ profile, entry, activity, day, data, close, saved }: {
   const distance = km.trim() ? Number(km.trim().replace(',', '.')) : null
   const duration = Number(minutes)
   const effort = feeling ? Number(feeling) : null
-  const valid = (!!entry || name.trim().length > 0) && Number.isInteger(duration) && duration > 0 && duration <= 720
-    && (distance === null || distance > 0 && distance <= 200)
-    && (effort === null || Number.isInteger(effort) && effort >= 1 && effort <= 10)
+  const nameError = !entry && !name.trim()
+  const durationError = !!minutes && (!/^\d+$/.test(minutes) || duration < 1 || duration > 720)
+  const distanceError = distance !== null && (!/^(?:\d+|\d*[.,]\d+)$/.test(km.trim()) || distance <= 0 || distance > 200)
+  const effortError = effort !== null && (!/^\d+$/.test(feeling) || effort < 1 || effort > 10)
+  const valid = !!minutes && !nameError && !durationError && !distanceError && !effortError
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!valid || busy) return
@@ -284,18 +286,26 @@ function OutdoorSheet({ profile, entry, activity, day, data, close, saved }: {
     <p className="mb-4 text-subhead text-label-2 wrap-anywhere">{entry ? entry.name + ' · ' : ''}{dayText(day, true)}</p>
     <form id={id} onSubmit={submit}>
       <fieldset className="grid gap-4" disabled={busy}>
-        {!entry && <label><span className={label}>Nom de la sortie</span><input className={field} maxLength={80}
-          required value={name} onChange={event => setName(event.target.value)} /></label>}
+        {!entry && <div><label className={label} htmlFor={`${id}-name`}>Nom de la sortie</label>
+          <input id={`${id}-name`} className={field} maxLength={80} required aria-invalid={nameError}
+            aria-describedby={nameError ? `${id}-name-error` : undefined} value={name} onChange={event => setName(event.target.value)} />
+          {nameError && <p id={`${id}-name-error`} role="status" className="mt-2 text-footnote text-red">Donne un nom à ta sortie.</p>}</div>}
         {!entry && candidates.length > 0 && <label><span className={label}>Rattachement au planning</span>
           <select className={field} value={linked} onChange={event => setLinked(event.target.value)}>
             <option value="">Sortie hors programme</option>{candidates.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select></label>}
-        <label><span className={label}>Durée réelle (min)</span><input className={field} type="number" inputMode="numeric"
-          required min={1} max={720} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
-        <label><span className={label}>Distance (km, facultative)</span><input className={field} inputMode="decimal"
-          maxLength={8} value={km} onChange={event => setKm(event.target.value)} /></label>
-        <label><span className={label}>Effort ressenti sur 10 (facultatif)</span><input className={field}
-          type="number" inputMode="numeric" min={1} max={10} value={feeling} onChange={event => setFeeling(event.target.value)} /></label>
+        <div><label className={label} htmlFor={`${id}-duration`}>Durée réelle (min)</label>
+          <input id={`${id}-duration`} className={field} inputMode="numeric" required aria-invalid={durationError}
+            aria-describedby={durationError ? `${id}-duration-error` : undefined} value={minutes} onChange={event => setMinutes(event.target.value)} />
+          {durationError && <p id={`${id}-duration-error`} role="status" className="mt-2 text-footnote text-red">Saisis entre 1 et 720 minutes entières.</p>}</div>
+        <div><label className={label} htmlFor={`${id}-km`}>Distance (km, facultative)</label>
+          <input id={`${id}-km`} className={field} inputMode="decimal" maxLength={8} aria-invalid={distanceError}
+            aria-describedby={distanceError ? `${id}-km-error` : undefined} value={km} onChange={event => setKm(event.target.value)} />
+          {distanceError && <p id={`${id}-km-error`} role="status" className="mt-2 text-footnote text-red">Indique une distance positive de 200 km au plus, par exemple 3,5.</p>}</div>
+        <div><label className={label} htmlFor={`${id}-feeling`}>Effort ressenti sur 10 (facultatif)</label>
+          <input id={`${id}-feeling`} className={field} inputMode="numeric" aria-invalid={effortError}
+            aria-describedby={effortError ? `${id}-feeling-error` : undefined} value={feeling} onChange={event => setFeeling(event.target.value)} />
+          {effortError && <p id={`${id}-feeling-error`} role="status" className="mt-2 text-footnote text-red">Choisis un nombre entier de 1 à 10.</p>}</div>
       </fieldset>
       {error && <p role="alert" className="mt-3 text-subhead text-red">{error}</p>}
     </form>
@@ -342,7 +352,7 @@ function SessionRow({ entry, today, profile, open, toggle, log }: {
           : entry.report && <Group><Row href={href.report(entry.report.id)} title="Voir le bilan"
           subtitle={`${clock(entry.report.active_s)} actives${entry.report.feeling == null ? '' : ` · Ressenti ${entry.report.feeling}/10`}`} /></Group>}
         {entry.manual && <p className="planning-description">{entry.manual.minutes} min réalisées
-          {entry.manual.km != null && ` · ${dec2(entry.manual.km)} km`}
+          {entry.manual.km != null && ` · ${distanceText(entry.manual.km)}`}
           {entry.manual.feeling != null && ` · Ressenti ${entry.manual.feeling}/10`}
         </p>}
         {entry.venue === 'outdoor' && entry.day <= today && <Button size="md" variant="gray" onClick={log}>

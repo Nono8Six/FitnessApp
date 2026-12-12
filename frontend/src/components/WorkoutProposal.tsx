@@ -6,7 +6,7 @@ import { WorkoutBlocks } from './WorkoutBlocks'
 import { WorkoutSummary } from './WorkoutSummary'
 import { errorMessage } from '../lib/api'
 import { acceptWorkoutProposal, ignoreWorkoutProposal, type WorkoutProposal as Proposal } from '../lib/coach'
-import { clock, dec1 } from '../lib/format'
+import { calories, clock, dec1, distanceText } from '../lib/format'
 import { href } from '../lib/router'
 import type { Preview } from '../lib/workouts'
 
@@ -14,12 +14,15 @@ const asItems = (p: Preview) => ({ name: '', items: p.blocks.map(({ kind, sec, s
 
 /** Avant → Après en lignes groupées ; une valeur modifiée passe en blanc gras, comme un réglage iOS changé. */
 export function WorkoutDifferences({ before, after }: { before: Preview; after: Preview }) {
-  const kcal = (p: Preview) => p.summary.energy.active_kcal === null ? '--' : `≈ ${Math.round(p.summary.energy.active_kcal)} kcal`
+  const kcal = (p: Preview) => {
+    const value = calories(p.summary.energy)
+    return value ? `${value} kcal` : '--'
+  }
   const slope = (p: Preview) => `${dec1(Math.min(...p.blocks.map(b => b.incline)))}–${dec1(Math.max(...p.blocks.map(b => b.incline)))} %`
   const rows = [
     ['Durée', clock(before.summary.sec), clock(after.summary.sec)],
     ['Segments', String(before.summary.count), String(after.summary.count)],
-    ['Distance', `${dec1(before.summary.km)} km`, `${dec1(after.summary.km)} km`],
+    ['Distance', distanceText(before.summary.km), distanceText(after.summary.km)],
     ['Vitesse', `${dec1(before.summary.minSpeed)}–${dec1(before.summary.maxSpeed)} km/h`, `${dec1(after.summary.minSpeed)}–${dec1(after.summary.maxSpeed)} km/h`],
     ['Pente', slope(before), slope(after)],
     ['Kcal actives', kcal(before), kcal(after)],

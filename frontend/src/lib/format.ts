@@ -4,6 +4,17 @@ const nf2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFr
 export const dec1 = (v: number) => nf1.format(v)
 export const dec2 = (v: number) => nf2.format(v)
 
+/** Même unité avant, pendant et après une séance courte. */
+export function formatDistance(km: number) {
+  if (km >= 1) return { value: dec2(km), unit: 'km' }
+  return { value: km > 0 && km < 0.001 ? '< 1' : String(Math.round(km * 1000)), unit: 'm' }
+}
+
+export function distanceText(km: number) {
+  const { value, unit } = formatDistance(km)
+  return `${value} ${unit}`
+}
+
 export interface CalorieEstimate {
   active_kcal: number | null
   total_kcal?: number | null

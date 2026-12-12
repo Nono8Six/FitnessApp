@@ -9,6 +9,8 @@ import { errorMessage } from '../lib/api'
 import { readChatGPT, type ChatGPTState } from '../lib/chatgpt'
 import { archiveConversation, createConversation, MAX_COACH_MESSAGE_LENGTH, readConversations, readTurns, sendMessage, stopTurn, type Conversation, type PageData, type Proposal, type Turn, type WorkoutTarget } from '../lib/coach'
 import { href } from '../lib/router'
+import { useServer } from '../lib/server'
+import { ChatGPTSettings } from './ChatGPTSettings'
 import { CoachMemory } from './CoachMemory'
 import { WorkoutProposalCard } from '../components/WorkoutProposal'
 import { CoachQuestions } from '../components/CoachQuestions'
@@ -76,9 +78,17 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
       .catch(e => { if (current) setSourceError(errorMessage(e)) })
     return () => { current = false }
   }, [profile, sourceId, attempt])
-  const draftKey = sourceId ? `fitness.coach.report.${profile}.${sourceId}` : goalAction === 'define' ? `fitness.coach.define-draft.${profile}` : goalAction === 'progress' ? `fitness.coach.goal-draft.${profile}` : `fitness.coach.draft.${profile}`
-  const [draft, setDraft] = useState(() => target ? 'Ajuste cette séance : ' : createWorkout ? 'Crée une séance : '
-    : stored(draftKey) || (reportId ? 'Que retenir de cette séance pour la prochaine sortie ?' : goalAction === 'define' ? goalStarter : goalAction === 'progress' ? 'Où j’en suis par rapport à mon objectif ?' : ''))
+  const server = useServer()
+  const [settings, setSettings] = useState(false)
+  const newDraft = `fitness.coach.draft.${profile}`
+  const conversationDraft = (id: string) => `${newDraft}.conversation.${id}`
+  const [draftKey, setDraftKey] = useState(() => reportId ? `fitness.coach.report.${profile}.${reportId}`
+    : target ? `${newDraft}.workout.${target.workout_id}.${target.version}` : createWorkout ? `${newDraft}.create`
+    : goalAction === 'define' ? `fitness.coach.define-draft.${profile}` : goalAction === 'progress' ? `fitness.coach.goal-draft.${profile}`
+    : conversationId ? conversationDraft(conversationId) : newDraft)
+  const definingGoal = goalAction === 'define' && draftKey === `fitness.coach.define-draft.${profile}`
+  const [draft, setDraft] = useState(() => stored(draftKey) || (target ? 'Ajuste cette séance : ' : createWorkout ? 'Crée une séance : '
+    : reportId ? 'Que retenir de cette séance pour la prochaine sortie ?' : goalAction === 'define' ? goalStarter : goalAction === 'progress' ? 'Où j’en suis par rapport à mon objectif ?' : ''))
   const [workoutTarget, setWorkoutTarget] = useState(target)
   const [conversations, setConversations] = useState<PageData<Conversation>>(empty)
   const [conversation, setConversation] = useState<string>('')
@@ -88,6 +98,10 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [reading, setReading] = useState(false)
+  const [readError, setReadError] = useState('')
+  const [olderBusy, setOlderBusy] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [listBusy, setListBusy] = useState(true)
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const [connection, setConnection] = useState<ChatGPTState>()
@@ -103,6 +117,8 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   const controller = useRef<AbortController | null>(null)
   const request = useRef<{ text: string; id: string } | null>(null)
   const readGeneration = useRef(0)
+  const openId = useRef('')
+  const listGeneration = useRef(0)
   const follow = useRef(true)
   const end = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -114,62 +130,105 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   const draftTooLong = draftLength > MAX_COACH_MESSAGE_LENGTH
   const draftCount = `${count.format(draftLength)} / ${count.format(MAX_COACH_MESSAGE_LENGTH)} caractères`
   const draftWarning = draftTooLong ? `Retirez ${count.format(draftLength - MAX_COACH_MESSAGE_LENGTH)} caractère${draftLength - MAX_COACH_MESSAGE_LENGTH > 1 ? 's' : ''} pour envoyer le message.` : ''
-  const blocked = !!sourceId && !source || !connection || connection.state !== 'connected' || !connection.plan_enabled || !connection.selected_model
+  const unavailable = !!connectionError || !connection || connection.state !== 'connected' || !connection.plan_enabled || !connection.selected_model
     || !!connection.issue && !['renewal_missing', 'network', 'unavailable'].includes(connection.issue.code)
-  const sendDisabled = !draftLength || draftTooLong || locked || blocked || loading || reading
+  const blocked = !!sourceId && !source || unavailable || !!readError
+  const sendDisabled = !draftText || draftTooLong || locked || blocked || loading || reading
+  const emptyOffline = !loading && !reading && !turns.items.length && !!connection && unavailable && !connectionError
   const connectionMessage = !connection ? 'Vérification de ChatGPT…'
     : connection.issue?.message ?? (connection.state !== 'connected' ? 'Connectez ChatGPT depuis les Réglages sur le PC.'
       : !connection.plan_enabled ? 'Autorisez l’utilisation du forfait depuis le PC.'
       : !connection.selected_model ? 'Choisissez votre modèle dans les Réglages.' : '')
   const changeDraft = (value: string) => { setDraft(value); remember(draftKey, value); if (request.current?.text !== value.trim()) request.current = null }
 
-  const reloadList = async (offset = 0, search = query, archived = archivedView) => {
-    const result = await readConversations(profile, search, offset, archived)
-    if (mounted.current) setConversations(old => offset ? { ...result, items: [...old.items, ...result.items] } : result)
-    return result
+  const restoreDraft = (key: string) => {
+    request.current = null
+    setDraftKey(key)
+    setDraft(stored(key))
+  }
+  const reloadList = async (offset = 0) => {
+    const generation = ++listGeneration.current
+    setListBusy(true); setHistoryError('')
+    try {
+      const result = await readConversations(profile, query, offset, archivedView)
+      if (!mounted.current || generation !== listGeneration.current) return
+      setConversations(old => offset ? { ...result, items: [...old.items, ...result.items] } : result)
+      return result
+    } catch (e) {
+      if (mounted.current && generation === listGeneration.current) setHistoryError(errorMessage(e))
+    } finally {
+      if (mounted.current && generation === listGeneration.current) setListBusy(false)
+    }
   }
   const open = async (c: Conversation) => {
     const generation = ++readGeneration.current
+    openId.current = c.id
+    restoreDraft(conversationDraft(c.id)); setOlderBusy(false)
     setSourceId(undefined); setSource(undefined); setWorkoutTarget(undefined); setHistory(false); setConversation(c.id); setCurrent(c); remember(`fitness.coach.current.${profile}`, c.id)
     window.history.replaceState(null, '', href.coachConversation(c.id))
-    setTurns(empty()); setReading(true); setError(''); follow.current = true
+    setTurns(empty()); setReading(true); setReadError(''); setError(''); follow.current = true
     try { const data = await readTurns(profile, c.id); if (mounted.current && generation === readGeneration.current) { setTurns(data); setCurrent(data.conversation) } }
-    catch (e) { if (mounted.current && generation === readGeneration.current) setError(errorMessage(e)) }
+    catch (e) { if (mounted.current && generation === readGeneration.current) setReadError(errorMessage(e)) }
     finally { if (mounted.current && generation === readGeneration.current) setReading(false) }
   }
   const startNew = () => {
+    openId.current = ''; setReading(false); setReadError('')
     setSourceId(undefined); setSource(undefined); setWorkoutTarget(undefined)
-    readGeneration.current++; setHistory(false); setConversation(''); setCurrent(undefined); setTurns(empty()); setError(''); changeDraft('')
-    remember(`fitness.coach.current.${profile}`, '')
+    readGeneration.current++; setHistory(false); setConversation(''); setCurrent(undefined); setTurns(empty()); setError(''); setOlderBusy(false)
+    restoreDraft(newDraft)
+    remember(`fitness.coach.current.${profile}`, 'new')
+    window.history.replaceState(null, '', href.coach)
     composer.current?.focus()
+  }
+  const refreshTurns = async (id: string) => {
+    if (!id || id !== openId.current || busy.current) return
+    const generation = readGeneration.current
+    const stillOpen = () => mounted.current && generation === readGeneration.current && !busy.current
+    try {
+      const data = await readTurns(profile, id)
+      if (stillOpen()) setTurns(data)
+    } catch (e) {
+      if (stillOpen()) setError(errorMessage(e))
+    }
   }
   useEffect(() => {
     mounted.current = true
+    return () => { mounted.current = false; controller.current?.abort() }
+  }, [profile])
+  useEffect(() => {
+    const initial = loading
+    setConversations(empty()); setListBusy(true); setHistoryError('')
     let current = true
-    readConversations(profile).then(data => {
-      if (!current) return
-      setConversations(data)
-      if (target || createWorkout || goalAction || reportId) return
+    const timer = window.setTimeout(async () => {
+      const data = await reloadList()
+      if (!current || !initial) return
+      setLoading(false)
+      if (target || createWorkout || goalAction || reportId || readGeneration.current) return
       if (conversationId) {
         void open({ id: conversationId, title: 'Conversation de la séance', created_at: '', updated_at: '', archived_at: null })
         return
       }
       const previous = stored(`fitness.coach.current.${profile}`)
+      if (previous === 'new' || !data || stored(newDraft)) return
       const found = data.items.find(c => c.id === previous) ?? data.items[0]
       if (found) void open(found)
-    }).catch(e => { if (current) setError(errorMessage(e)) }).finally(() => { if (current) setLoading(false) })
-    const check = () => readChatGPT().then(value => { if (current) { setConnection(value); setConnectionError('') } })
-      .catch(e => { if (current) setConnectionError(errorMessage(e)) })
-    void check()
-    const timer = window.setInterval(check, 10000)
-    return () => { current = false; mounted.current = false; controller.current?.abort(); window.clearInterval(timer) }
-  }, [profile])
-  useEffect(() => {
-    let current = true
-    const timer = setTimeout(() => readConversations(profile, query, 0, archivedView).then(data => { if (current) setConversations(data) })
-      .catch(e => { if (current) setError(errorMessage(e)) }), 200)
-    return () => { current = false; clearTimeout(timer) }
+    }, initial ? 0 : 200)
+    return () => { current = false; listGeneration.current++; window.clearTimeout(timer) }
   }, [profile, query, archivedView])
+  useEffect(() => {
+    if (settings) return
+    let current = true
+    let timer: number
+    const check = async () => {
+      try {
+        const value = await readChatGPT()
+        if (current) { setConnection(value); setConnectionError('') }
+      } catch (e) { if (current) setConnectionError(errorMessage(e)) }
+      if (current) timer = window.setTimeout(check, 10000)
+    }
+    void check()
+    return () => { current = false; window.clearTimeout(timer) }
+  }, [settings])
   useEffect(() => {
     const onScroll = () => { follow.current = document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 220; if (follow.current) setBelow(false) }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -182,9 +241,12 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   useEffect(() => {
     if (!active || sending) return
     let current = true
-    const timer = setInterval(() => readTurns(profile, conversation).then(data => { if (current) setTurns(data) })
-      .catch(e => { if (current) setError(errorMessage(e)) }), 1500)
-    return () => { current = false; clearInterval(timer) }
+    const poll = async () => {
+      await refreshTurns(conversation)
+      if (current) timer = window.setTimeout(poll, 1500)
+    }
+    let timer = window.setTimeout(poll, 1500)
+    return () => { current = false; window.clearTimeout(timer) }
   }, [active?.id, sending, profile, conversation])
   useEffect(() => {
     if (!notice) return
@@ -205,6 +267,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   const send = async (text = draftText) => {
     if (!text || busy.current || active || blocked || loading || reading) return
     if (Array.from(text + reference).length > MAX_COACH_MESSAGE_LENGTH) return
+    readGeneration.current++; setOlderBusy(false)
     setExpanded(false)
     busy.current = true; setSending(true); setError(''); follow.current = true
     const ctrl = new AbortController(); controller.current = ctrl
@@ -218,31 +281,30 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
         const created = await createConversation(profile)
         id = created.id
         if (!mounted.current) return
+        openId.current = id
         setConversation(id); setCurrent(created); remember(`fitness.coach.current.${profile}`, id)
         // URL consultable après rechargement, sans remonter le composant ni couper le flux.
         window.history.replaceState(null, '', href.coachConversation(id))
-        void reloadList().catch(() => undefined)
+        void reloadList()
       }
       await sendMessage(profile, id, text + reference, request.current.id, ctrl.signal, turn => {
         updateTurn(turn)
         // Message enregistré par le serveur : la saisie se vide, « Reprendre le message » le restitue au besoin.
-        if (!accepted) { accepted = true; setSourceId(undefined); setSource(undefined); request.current = null; if (fromDraft && mounted.current) changeDraft('') }
+        if (!accepted && mounted.current) {
+          accepted = true; setSourceId(undefined); setSource(undefined); request.current = null
+          if (fromDraft) { changeDraft(''); setDraftKey(conversationDraft(id)) }
+        }
       }, workoutTarget)
     } catch (e) {
       if (mounted.current) setError(ctrl.signal.aborted ? 'Réponse interrompue. Votre saisie est conservée.' : errorMessage(e))
     } finally {
       controller.current = null; busy.current = false
       if (mounted.current) {
+        await refreshTurns(id)
+        if (!mounted.current) return
         setSending(false)
-        if (id) {
-          try { const data = await readTurns(profile, id); if (mounted.current) setTurns(data) }
-          catch (e) { if (mounted.current) setError(errorMessage(e)) }
-        }
-        try {
-          // Le serveur ramène une conversation archivée parmi les récentes dès qu'un message y est écrit.
-          const list = await reloadList()
-          if (mounted.current) setCurrent(old => list.items.find(c => c.id === id) ?? (old?.id === id ? { ...old, archived_at: null } : old))
-        } catch (e) { if (mounted.current) setError(errorMessage(e)) }
+        const list = await reloadList()
+        if (mounted.current && list) setCurrent(old => old?.id === id ? list.items.find(c => c.id === id) ?? { ...old, archived_at: null } : old)
       }
     }
   }
@@ -254,26 +316,47 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
   }
   const setArchived = async (c: Conversation, archived: boolean, reopen = false) => {
     if (locked) return
+    const generation = readGeneration.current
     setError('')
     try {
       const updated = await archiveConversation(profile, c.id, archived)
       if (!mounted.current) return
-      if (archived && conversation === c.id) startNew()
-      else if (reopen || conversation === c.id) void open(updated)
+      if (generation === readGeneration.current) {
+        if (archived && conversation === c.id) startNew()
+        else if (reopen || conversation === c.id) void open(updated)
+      }
       setNotice(archived ? { text: 'Conversation archivée.', undo: updated } : { text: 'Conversation remise dans la liste.' })
       await reloadList()
     } catch (e) { if (mounted.current) setError(errorMessage(e)) }
   }
   const retry = (turn: Turn) => { request.current = null; changeDraft(turn.user_text); composer.current?.focus() }
+  const loadOlder = async () => {
+    if (olderBusy || turns.next_offset === null) return
+    const generation = readGeneration.current
+    setOlderBusy(true); setError('')
+    try {
+      const data = await readTurns(profile, conversation, turns.next_offset)
+      if (mounted.current && generation === readGeneration.current) {
+        setTurns(old => ({ ...data, items: [...data.items, ...old.items] }))
+      }
+    } catch (e) {
+      if (mounted.current && generation === readGeneration.current) setError(errorMessage(e))
+    } finally {
+      if (mounted.current && generation === readGeneration.current) setOlderBusy(false)
+    }
+  }
 
+  const listFailure = historyError && <p role="alert" className="mt-3 text-subhead text-red">Historique indisponible. {historyError} <button type="button" className="min-h-11 text-accent" onClick={() => void reloadList()}>Réessayer</button></p>
   const list = <>
     <div className="grid gap-2.5">
       <SearchField value={query} onChange={setQuery} label="Rechercher dans les conversations" maxLength={100} />
       <Segmented label="Conversations affichées" value={archivedView ? 'archived' : 'active'} onChange={v => setArchivedView(v === 'archived')}
         options={[{ value: 'active', label: 'Récentes' }, { value: 'archived', label: 'Archivées' }]} />
     </div>
-    {conversations.items.length === 0
-      ? <p className="py-8 text-center text-subhead text-label-2">{query ? `Aucun résultat pour « ${query} ».` : archivedView ? 'Aucune conversation archivée.' : 'Aucune conversation.'}</p>
+    {listFailure}
+    {listBusy && <p role="status" className="py-2 text-subhead text-label-2">Chargement des conversations…</p>}
+    {conversations.items.length === 0 ? !listBusy && !historyError
+      && <p className="py-8 text-center text-subhead text-label-2">{query ? `Aucun résultat pour « ${query} ».` : archivedView ? 'Aucune conversation archivée.' : 'Aucune conversation.'}</p>
       : <Group className="mt-3">
         {conversations.items.map(c => <div key={c.id} className={cx('g-row flex items-stretch pl-4', conversation === c.id && 'bg-fill-4')}>
           <button type="button" disabled={locked} onClick={() => void open(c)} aria-current={conversation === c.id ? 'true' : undefined}
@@ -293,7 +376,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
         </div>)}
       </Group>}
     {conversations.next_offset !== null && <Button variant="plain" size="md" className="mt-1 w-full"
-      onClick={() => void reloadList(conversations.next_offset!).catch(e => setError(errorMessage(e)))}>Voir la suite</Button>}
+      disabled={listBusy} onClick={() => void reloadList(conversations.next_offset!)}>Voir la suite</Button>}
   </>
 
   return <Page title="Coach" subtitle={current && conversation ? current.title : undefined} actions={<>
@@ -304,6 +387,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
     <div className="coach-layout">
       <aside className="coach-history" aria-label="Conversations précédentes">{list}</aside>
       <section className="min-w-0" aria-label="Conversation avec le coach">
+        {!history && listFailure && <div className="min-[1100px]:hidden">{listFailure}</div>}
         {sourceId && <div className="mb-4 border-l-2 border-accent pl-3 py-1 text-subhead"><span className="block text-footnote text-label-2">Bilan de référence</span>
           {source ? <a href={href.report(source.id)} className="inline-flex min-h-11 items-center font-semibold text-accent">{source.name}</a> : sourceError
             ? <p role="alert">{sourceError} <button className="min-h-11 text-accent" onClick={() => retrySource(n => n + 1)}>Réessayer</button></p> : 'Chargement du bilan…'}</div>}
@@ -317,17 +401,26 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
           <span className="sr-only">Chargement des échanges…</span>
           <div className="ml-auto h-12 w-2/3 rounded-[20px] bg-surface" /><div className="h-4 w-1/4 rounded bg-fill-4" /><div className="h-24 rounded-[14px] bg-fill-4" />
         </div>
-          : turns.items.length === 0 ? <div className="py-3 desk:py-6">
-            <h2 className="text-title2">{goalAction === 'define' ? 'Mon objectif avec le coach' : 'Nouvelle conversation'}</h2>
-            {goalAction === 'define' ? <p className="mt-2 max-w-[480px] text-subhead text-label-2">Décris ce que tu aimerais accomplir, ou envoie le message ci-dessous pour en discuter.</p>
+          : readError && current ? <div role="alert" className="space-y-3 py-4">
+            <p className="text-subhead text-red">Lecture des échanges impossible. {readError}</p>
+            <Button size="md" variant="gray" onClick={() => void open(current)}>Réessayer</Button>
+          </div> : turns.items.length === 0 ? <div className="py-3 desk:py-6">
+            <h2 className="text-title2">{emptyOffline ? 'Coach hors ligne' : definingGoal ? 'Mon objectif avec le coach' : 'Nouvelle conversation'}</h2>
+            {emptyOffline ? <div className="mt-2 max-w-[560px]">
+              <p role="status" className="text-subhead text-label-2">{connectionMessage}</p>
+              {connection?.local && <Button className="mt-4 w-full" onClick={() => setSettings(true)}>Réglages de ChatGPT</Button>}
+              <Group className="mt-7" header="Disponible sans ChatGPT">
+                <Row title="Choisir une séance" href={href.library} leading={<Tile><LibraryIcon size={18} /></Tile>} />
+                <Row title="Ouvrir mon planning" href={href.planning} leading={<Tile color="var(--color-time)"><CalendarDays size={18} /></Tile>} />
+                <Row title="Consulter mes bilans" href={href.recordings} leading={<Tile color="var(--color-distance)"><History size={18} /></Tile>} />
+              </Group>
+            </div> : definingGoal ? <p className="mt-2 max-w-[480px] text-subhead text-label-2">Décris ce que tu aimerais accomplir, ou envoie le message ci-dessous pour en discuter.</p>
             : !sourceId && !blocked && <Group className="mt-5 w-full max-w-[560px]">
               {SUGGESTIONS.map(({ label, draft, Icon }) => <Row key={label} title={label} leading={<Tile><Icon size={18} /></Tile>} onClick={() => { changeDraft(draft); composer.current?.focus() }} />)}
             </Group>}
           </div> : <>
-            {turns.next_offset !== null && <div className="mb-4 text-center"><Button variant="plain" size="md" onClick={async () => {
-              try { const data = await readTurns(profile, conversation, turns.next_offset!); setTurns(old => ({ ...data, items: [...data.items, ...old.items] })) }
-              catch (e) { setError(errorMessage(e)) }
-            }}>Échanges plus anciens</Button></div>}
+            {turns.next_offset !== null && <div className="mb-4 text-center"><Button variant="plain" size="md"
+              disabled={olderBusy || locked} onClick={() => void loadOlder()}>{olderBusy ? 'Chargement…' : 'Échanges plus anciens'}</Button></div>}
             {turns.items.map(turn => <article key={turn.id} className="mb-9">
               <div className="flex flex-col items-end">
                 <UserMessage text={turn.user_text} />
@@ -364,7 +457,7 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
                 changed={proposal => setTurns(old => ({ ...old, items: old.items.map(item => item.id === turn.id ? { ...item, goal_proposal: proposal } : item) }))}
                 discuss={() => { if (!draft.trim()) changeDraft('J’aimerais ajuster cet objectif : '); composer.current?.focus() }} />}
               {turn.workout_proposals.map(value => <WorkoutProposalCard key={value.id} profile={profile} value={value} changed={() => {
-                void readTurns(profile, turn.conversation_id).then(data => { if (mounted.current) setTurns(data) }).catch(e => { if (mounted.current) setError(errorMessage(e)) })
+                void refreshTurns(turn.conversation_id)
               }} />)}
               {turn.proposals.map((value, index) => <div key={index} className="mt-4 rounded-[14px] bg-surface p-4">
                 <p className="flex items-center gap-1.5 text-footnote font-semibold text-label-2"><BookOpen size={14} />{value.saved_memory_id ? 'Préférence enregistrée' : 'Préférence proposée'}</p>
@@ -396,10 +489,10 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
             {notice.undo && <Button size="sm" variant="plain" onClick={() => { const undo = notice.undo!; setNotice(undefined); void setArchived(undo, false, true) }}>Annuler</Button>}
           </div>}
           {(error || connectionError) && <p role="alert" className="mb-2 rounded-[12px] bg-red/15 px-4 py-2.5 text-subhead text-red">{error || connectionError}</p>}
-          {connectionMessage && <p role="status" className="mb-2 flex items-center justify-between gap-3 rounded-[12px] bg-surface px-4 py-2 text-subhead text-label-2">
-            {connectionMessage}<a href={href.settings} className="flex min-h-11 shrink-0 items-center text-accent">Réglages</a></p>}
+          {connectionMessage && !emptyOffline && !connectionError && <p role="status" className="mb-2 flex items-center justify-between gap-3 rounded-[12px] bg-surface px-4 py-2 text-subhead text-label-2">
+            {connectionMessage}{connection?.local && <button type="button" onClick={() => setSettings(true)} className="flex min-h-11 shrink-0 items-center text-accent">Réglages</button>}</p>}
           <form onSubmit={e => { e.preventDefault(); if (!sendDisabled) void send() }} className="flex items-end gap-1 rounded-[22px] bg-surface py-1 pr-1 pl-4 shadow-[inset_0_0_0_0.5px_var(--color-sep)] focus-within:shadow-[inset_0_0_0_1px_var(--color-label-3)]">
-            <textarea ref={composer} aria-label="Message au coach" aria-describedby="coach-draft-count" aria-invalid={draftTooLong} placeholder="Écrire ou coller un message" rows={1} readOnly={locked}
+            <textarea ref={composer} aria-label="Message au coach" aria-describedby="coach-draft-count" aria-invalid={draftTooLong} placeholder={unavailable ? 'Préparer un brouillon' : 'Écrire ou coller un message'} rows={1} readOnly={locked || loading || reading}
               value={draft} onChange={e => changeDraft(e.target.value)} onKeyDown={e => {
                 if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
                 if (e.ctrlKey || e.metaKey || finePointer()) { e.preventDefault(); if (!sendDisabled) void send() }
@@ -430,12 +523,15 @@ export function Coach({ profile, target, conversationId, createWorkout, goalActi
         }} className="block h-[min(52dvh,460px)] w-full resize-none overscroll-contain rounded-[12px] bg-surface-2 px-4 py-3 text-body placeholder:text-label-2" />
       <p id="coach-expanded-count" className={cx('mt-2 px-1 text-footnote', draftTooLong ? 'text-red' : 'text-label-2')}>{draftWarning || draftCount}</p>
     </Sheet>
+    {settings && <Sheet open onClose={() => setSettings(false)} title="Réglages du coach">
+      <ChatGPTSettings readOnly={server.status !== 'ok'} />
+    </Sheet>}
     <Sheet open={history} onClose={() => setHistory(false)} title="Conversations" trailing={<button className="h-11 min-w-11 text-headline text-accent" onClick={() => setHistory(false)}>OK</button>}>
       {list}
     </Sheet>
     {memory && <CoachMemory profile={profile} close={() => setMemory(false)} proposal={proposal} saved={() => {
       setNotice({ text: 'Mémoire mise à jour.' })
-      if (conversation && !sending) void readTurns(profile, conversation).then(data => { if (mounted.current) setTurns(data) }).catch(e => { if (mounted.current) setError(errorMessage(e)) })
+      if (conversation && !sending) void refreshTurns(conversation)
     }} />}
   </Page>
 }

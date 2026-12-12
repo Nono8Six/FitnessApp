@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ProgrammeChart } from './charts'
 import { WorkoutBlocks } from './WorkoutBlocks'
 import { Disclosure, Facts, Segmented, Skeleton, StatGrid, type Stat } from './ui'
-import { calories, clock, dec1 } from '../lib/format'
+import { calories, clock, dec1, formatDistance } from '../lib/format'
 import { href } from '../lib/router'
 import type { Preview, WorkoutInput } from '../lib/workouts'
 
@@ -11,7 +11,7 @@ import type { Preview, WorkoutInput } from '../lib/workouts'
 export function workoutStats(s: Preview['summary']): Stat[] {
   return [
     { label: 'Durée', value: clock(s.sec), color: 'var(--color-time)' },
-    { label: 'Distance', value: dec1(s.km), unit: 'km', color: 'var(--color-distance)' },
+    { label: 'Distance', ...formatDistance(s.km), color: 'var(--color-distance)' },
     { label: 'Kcal actives', value: calories(s.energy), unit: 'kcal', color: 'var(--color-energy)' },
     { label: 'Dénivelé équiv.', value: String(Math.round(s.ascent_m)), unit: 'm', color: 'var(--color-incline)' },
   ]
@@ -20,7 +20,7 @@ export function workoutStats(s: Preview['summary']): Stat[] {
 /** Lien vers le poids quand les calories ne peuvent pas être estimées. */
 export function WeightLink({ className }: { className?: string }) {
   return <a href={href.settings} className={`pressable group-bg flex min-h-11 items-center justify-between gap-2 rounded-[12px] bg-surface px-4 text-body text-accent ${className ?? ''}`}>
-    Renseigner mon poids pour les calories<ChevronRight size={18} strokeWidth={2.4} className="shrink-0 text-label-3" />
+    Ajouter mon poids pour les kcal<ChevronRight size={18} strokeWidth={2.4} className="shrink-0 text-label-2" />
   </a>
 }
 

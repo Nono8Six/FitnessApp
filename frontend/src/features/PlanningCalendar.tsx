@@ -1,6 +1,6 @@
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Footprints, Minus, Play, Route, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { clock } from '../lib/format'
+import { clock, distanceText } from '../lib/format'
 import { dayText, calendarByDay, type CalendarActivity, type CalendarEntry, type CalendarItem, type EntryStatus } from '../lib/schedule'
 
 export const shortDays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
@@ -36,7 +36,7 @@ export function ActivityMeta({ activity }: { activity: CalendarActivity }) {
   return <span className="planning-meta">
     <span className="text-yellow num"><span className="sr-only">Durée </span>{clock(activity.active_s)}</span>
     {activity.venue === 'outdoor' ? <><span>Dehors · hors programme</span>
-      {activity.distance_km != null && <span>{activity.distance_km.toLocaleString('fr-FR')} km</span>}</>
+      {activity.distance_km != null && <span>{distanceText(activity.distance_km)}</span>}</>
       : <span className="num">à {activity.time}</span>}
     <PlanningStatus status={activity.status} />
   </span>

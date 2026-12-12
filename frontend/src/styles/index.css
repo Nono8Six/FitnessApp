@@ -265,7 +265,7 @@ html:has(.sheet-overlay[open]) { overflow: hidden; }
 .today-cover {
   display: flex; flex-direction: column; justify-content: space-between; gap: 48px;
   padding: 20px; min-height: 250px; overflow: hidden;
-  background: linear-gradient(0deg, rgb(6 9 5 / .95), rgb(6 9 5 / .6) 40%, transparent 85%), linear-gradient(105deg, rgb(6 9 5 / .52), transparent 68%),
+  background: linear-gradient(0deg, rgb(6 9 5 / .95), rgb(6 9 5 / .67) 45%, transparent 95%), linear-gradient(105deg, rgb(6 9 5 / .64), rgb(6 9 5 / .15) 85%),
     url('../assets/course-tapis.webp') center 56% / cover no-repeat, var(--color-surface);
 }
 .today-cover h3 { max-width: 24ch; overflow-wrap: anywhere; text-wrap: balance; font-size: 30px; line-height: 1.08; font-weight: 700; letter-spacing: -.04em; }
