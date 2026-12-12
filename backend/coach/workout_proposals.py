@@ -161,18 +161,23 @@ def accept(session, profile, identifier, payload):
         version = session.get(WorkoutVersion, (row.accepted_id, row.accepted_version))
         return workouts._out(version, get_profile(session, profile).weight_kg)
     turn = store.owned(session, store.CoachTurn, profile, row.turn_id)
-    data = payload.edited_workout or workouts.WorkoutInput.model_validate(row.workout)
-    if not payload.edited_workout:
+    original = workouts.WorkoutInput.model_validate(row.workout)
+    data = payload.edited_workout or original
+    # Ouvrir l’éditeur ou renommer la séance ne change pas les consignes proposées.
+    if data.items == original.items:
         current_limits = request_limits(session, profile, row.turn_id)
-        errors = constraints.check(data, workouts.preview(data)['blocks'], current_limits)
+        if current_limits['restrictions_to_confirm']:
+            raise store.CoachConflict('Confirmez ou corrigez la restriction dans la mémoire du coach avant de valider la séance.')
+        preview = workouts.preview(data, get_profile(session, profile).weight_kg)
+        errors = constraints.check(data, preview['blocks'], current_limits)
         if errors:
             raise store.CoachConflict(' '.join(errors))
         minimum = (row.constraints or {}).get('min_active_kcal')
         if minimum:
-            estimate = workouts.preview(data, get_profile(session, profile).weight_kg)['summary']['energy']['active_kcal']
+            estimate = preview['summary']['energy']['active_kcal']
             if estimate is None or estimate < minimum:
                 raise store.CoachConflict('Le poids ou le calcul courant ne permet plus de vérifier le minimum calorique demandé. Faire ajuster la proposition.')
-    author = 'human' if payload.edited_workout and payload.edited_workout.model_dump() != row.workout else 'chatgpt'
+    author = 'human' if data != original else 'chatgpt'
     origin = {'kind': 'chatgpt', 'conversation_id': turn.conversation_id, 'turn_id': turn.id, 'proposal_id': row.id}
     if row.base:
         result = workouts.update_workout(session, profile, row.base['id'],

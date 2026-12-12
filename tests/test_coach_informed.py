@@ -260,6 +260,28 @@ class InformedCoachTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['status'], 'active')
 
+    def test_explicit_bounds_after_units_are_not_confused_with_observations(self):
+        limits = constraints.extract('Je cours à 8 km/h. Pour cette séance, 5,5 km/h au maximum et 2 % max. 150 kcal minimum.')
+        self.assertEqual(limits, {'max_speed': 5.5, 'max_incline': 2, 'min_active_kcal': 150})
+        self.assertEqual(constraints.extract('Mon allure confortable est de 5 km/h à 3 %.'), {})
+        self.assertEqual(constraints.extract('Pas plus de 4 km/h, ne pas dépasser 3 %.'), {'max_speed': 4, 'max_incline': 3})
+
+    def test_proposal_rechecks_pending_restriction_even_if_renamed(self):
+        turn = self.turn('Prépare une séance.')
+        workout = {'name': 'Marche', 'goal': 'endurance', 'level': 'easy', 'items': [
+            {'kind': kind, 'sec': 300, 'speed': 3., 'incline': 0.} for kind in ('warmup', 'steady', 'cooldown')]}
+        result = self.tool('propose_workout', {'workout': workout, 'duration_sec': 900, 'explanation': 'Marche.'}, turn)
+        url = '/api/profiles/ophelie/coach/workout-proposals/' + result['workout_proposal']['id'] + '/accept'
+        self.finish(turn)
+        later = self.turn('Je ressens une gêne au genou.')
+        self.capture(later, key='restriction', value=None, content='Gêne déclarée')
+        self.finish(later)
+        for body in ({}, {'edited_workout': {**workout, 'name': 'Autre nom'}}):
+            response = self.client.post(url, json=body)
+            self.assertEqual(response.status_code, 409)
+            self.assertIn('restriction', response.json()['detail'])
+        self.assertEqual(self.client.get('/api/profiles/ophelie/workouts').json()['workouts'], [])
+
     def test_time_and_personal_limits_cannot_be_overridden_by_generated_payload(self):
         turn = self.turn('Une séance de 30 minutes maximum, sans course.')
         proposal = {'workout': {'name': 'Trop longue', 'goal': 'endurance', 'level': 'easy', 'items': [

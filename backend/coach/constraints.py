@@ -104,10 +104,14 @@ def extract(text, previous=None):
         # Plusieurs durées peuvent décrire des blocs : ne pas inventer le budget global.
         if len(values) == 1:
             result['max_duration_sec'] = int(values[0])
-    for key, unit, suffix in (('max_speed', 'speed', r'km\s*/\s*h'), ('max_incline', 'incline', '%')):
-        match = re.search(rf'(?:max(?:imum|imale?)?|pas plus de|au plus|limite a)\s*(?:de\s*)?{NUMBER}\s*{suffix}', clean)
-        if match:
-            result[key] = float(match.group(1).replace(',', '.'))
+    maximum = r'\bmax(?:imum|imale?)?\b'
+    for key, unit in (('max_speed', r'km\s*/?\s*h\b'), ('max_incline', '%')):
+        quantity = rf'{NUMBER}\s*{unit}'
+        before = rf'(?:{maximum}|pas plus de|au plus|limite a|ne pas depasser)\s*(?:de\s*)?{quantity}'
+        after = rf'{quantity}\s+(?:(?:au\s+)?{maximum}|au plus)'
+        caps = [float(v.replace(',', '.')) for pattern in (before, after) for v in re.findall(pattern, clean)]
+        if caps:
+            result[key] = min(caps)
     if re.search(r'(sans course|ne (?:veux|peux).{0,12}(courir|course)|uniquement.{0,10}marche|marche uniquement)', clean):
         result['gait'] = 'walk'
     for goal, pattern in (('fat_loss', r'(graisse|maigrir|perdre.{0,12}poids)'), ('cardio', r'cardio'),
@@ -117,7 +121,9 @@ def extract(text, previous=None):
         if re.search(pattern, clean):
             result['goal'] = goal
             break
-    calories = re.search(rf'(?:au moins|min(?:imum)?|>=)\s*(?:de\s*)?{NUMBER}\s*(?:kcal|calories)\b', clean)
+    calories = re.search(rf'(?:au moins|\bmin(?:imum)?|>=)\s*(?:de\s*)?{NUMBER}\s*(?:kcal|calories)\b', clean)
+    if not calories:
+        calories = re.search(rf'{NUMBER}\s*(?:kcal|calories)\s+(?:au moins|(?:au )?minimum)\b', clean)
     if calories:
         result['min_active_kcal'] = float(calories.group(1).replace(',', '.'))
     return result

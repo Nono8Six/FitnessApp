@@ -134,6 +134,16 @@ def get_workout(session: Session, profile_id: str, workout_id: str) -> dict:
     return _out(_latest(session, workout_id), get_profile(session, profile_id).weight_kg)
 
 
+def planned_workouts(session: Session, profile_id: str, ids: set[str]) -> dict[str, dict]:
+    """Un créneau accepté reste attaché à la première version de la séance."""
+    if not ids:
+        return {}
+    weight = get_profile(session, profile_id).weight_kg
+    rows = session.scalars(select(WorkoutVersion).join(Workout).where(
+        Workout.profile_id == profile_id, WorkoutVersion.workout_id.in_(ids), WorkoutVersion.version == 1))
+    return {row.workout_id: _out(row, weight) for row in rows}
+
+
 def in_library():
     origin = WorkoutVersion.origin["kind"].as_string()
     return or_(origin.is_(None), origin != "schedule")

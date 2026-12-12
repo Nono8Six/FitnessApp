@@ -268,14 +268,12 @@ def _sessions(session, profile, row, today, simulation, active=None, *, detailed
         if workout_id and workout_id == active:
             status = "in_progress"
         result = {**item, "status": status, "report": recorded[2] if recorded else None}
-        if detailed:
-            result["workout"] = None
-            if workout_id and status == "planned":
-                try:
-                    result["workout"] = next((w for w in workouts.versions(session, profile, workout_id) if w["version"] == 1), None)
-                except workouts.WorkoutNotFound:
-                    pass  # Un programme supprimé reste identifiable dans le planning.
         results.append(result)
+    if detailed:
+        ids = {i["workout_id"] for i in results if i["status"] == "planned" and i["workout_id"]}
+        scheduled = workouts.planned_workouts(session, profile, ids)
+        for result in results:
+            result["workout"] = scheduled.get(result["workout_id"]) if result["status"] == "planned" else None
     return results
 
 
