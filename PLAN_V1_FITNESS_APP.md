@@ -56,4 +56,8 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 - Le bilan écourté compare durée active et durée prévue. Il ouvre la discussion sur la séance ou la révision du programme accepté. Les courbes sont adaptées à la largeur, les mesures détaillées et le journal se chargent à la demande. Les métriques des bilans clôturés sont réutilisées par le coach.
 - L’outil Windows **Sauvegardes Fitness.cmd** copie la base du mode choisi et permet de restaurer un fichier vérifié, serveur arrêté. Une copie préalable protège les données remplacées.
 
+## 5. Revue du 12 décembre 2026
+
+- [x] Conserver la continuité d’un passage mesuré lorsque deux blocs se rejoignent au même instant. Distinguer une distance partielle même si le compteur reste actif pendant la décélération. Préserver les changements de cible dans la courbe compacte du bilan.
+
 **Plan général archivé.** Les autres briques de FitnessApp restent consultables dans le [plan V1 général du 27 novembre](https://github.com/Nono8Six/FitnessApp/blob/4804a3e923ff6568bea9502f88e34e88f28eef97/PLAN_V1_FITNESS_APP.md).

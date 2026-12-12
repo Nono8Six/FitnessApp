@@ -66,6 +66,15 @@ class CalculationTests(unittest.TestCase):
         self.assertEqual(zero["speed_avg"], 0)
         self.assertEqual(zero["energy"]["active_kcal"], 0)
 
+    def test_distance_is_partial_if_deceleration_masks_missing_active_time(self):
+        rows = [sample(1), sample(2), sample(3, active=2, phase="stopping")]
+        metrics = self.calculate(rows, 2)
+        self.assertEqual(metrics["distance_m"], 2)
+        self.assertEqual(metrics["distance_quality"], "partial")
+        self.assertEqual(metrics["distance_coverage"], .6667)
+        unknown = self.calculate([sample(0), sample(1, phase="unknown")], 1)
+        self.assertIsNone(unknown["distance_m"])
+
     def test_long_sessions_are_not_truncated_and_blocks_keep_durations(self):
         rows = [sample(t, block=0 if t <= 9000 else 1) for t in range(10801)]
         m = self.calculate(rows, 10800, blocks=2)
@@ -83,10 +92,10 @@ class CalculationTests(unittest.TestCase):
     def test_chart_reduction_keeps_spikes_gaps_nulls_and_applied_transitions(self):
         points = [(i + (5 if i >= 60 else 0), i, i, "running", int(i >= 80),
                    None if 30 <= i <= 33 else 11 if i == 16 else 5, 3 if i == 18 else 1,
-                   5, 1, 5 if i < 80 else 6, 1) for i in range(160)]
+                   5, 2 if i == 109 else 1, 5 if i < 80 else 6, 1) for i in range(160)]
         compact, gaps = service.chart_points(points, 24)
         self.assertEqual(gaps, [60])
-        self.assertTrue({0, 16, 18, 29, 30, 33, 34, 59, 60, 79, 80, 159}.issubset({p[1] for p in compact}))
+        self.assertTrue({0, 16, 18, 29, 30, 33, 34, 59, 60, 79, 80, 108, 109, 110, 159}.issubset({p[1] for p in compact}))
         self.assertLess(len(compact), len(points))
         self.assertEqual(service.chart_points(points, 0)[0], points)
 
@@ -283,10 +292,13 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
         await self.running()
         self.e.recorder.update()
         await self.e.recorder.flush()
-        with patch("backend.recording.store.BUFFER_LIMIT", 3):
+        # Le simulateur peut émettre une mesure pendant l'écriture asynchrone.
+        # Réserver exactement trois places, sans effacer cette mesure.
+        capacity = len(self.e.recorder.queue) + 3
+        with patch("backend.recording.store.BUFFER_LIMIT", capacity):
             for _ in range(10):
                 self.e.recorder.add("request", {"label": "Saturation simulée"})
-            self.assertEqual(len(self.e.recorder.queue), 3)
+            self.assertEqual(len(self.e.recorder.queue), capacity)
             self.assertEqual(self.e.recorder.lost, 7)
             self.assertEqual(self.e.recorder.status()["status"], "error")
         self.e.recorder.update()

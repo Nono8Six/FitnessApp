@@ -629,7 +629,8 @@ class Execution:
     def snapshot(self, viewer="", *, include_recording=True):
         active = self.active_time()
         c = self.controller
-        distance = self.distance.result()
+        sampled_active = self.samples[-1]["active_s"] if self.samples else 0
+        distance = self.distance.result(sampled_active)
         return copy.deepcopy({
             "id": self.id, "phase": self.phase, "mode": "simulation" if c.simulation else "reel",
             "owned_by_me": bool(self.owner and viewer == self.owner),
@@ -649,7 +650,7 @@ class Execution:
             "limits": self.limits, "command": c.last_command,
             "distance_m": distance["distance_m"],
             "distance_quality": "fresh" if distance["distance_quality"] == "complete" else distance["distance_quality"],
-            "totals": self.totals.result(self.samples[-1]["active_s"] if self.samples else 0),
+            "totals": self.totals.result(sampled_active),
             **({"recording": self.recorder.status()} if include_recording else {}),
         })
 

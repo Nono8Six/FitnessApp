@@ -13,6 +13,7 @@ from backend.app import create_app
 from backend.coach import schedule_guidance, tools
 from backend.recording.metrics import VERSION
 from backend.storage.models import RecordedEntry, RecordedSession, TrainingWeek
+from backend.training.progress import _continuous_minutes
 from tests.test_coach import Connected, capture_transport, completed
 
 
@@ -408,6 +409,18 @@ class ScheduleTests(unittest.TestCase):
         # Un client antérieur à 0014 conserve la règle en modifiant seulement l'échéance.
         legacy = self.client.patch(goal_url, json={**self.goal, "revision": updated["revision"], "target_date": "2027-03-28"})
         self.assertEqual(legacy.json()["tracking"], updated["tracking"])
+
+    def test_same_instant_across_blocks_does_not_interrupt_a_measured_run(self):
+        def point(t, phase="running", speed=8):
+            return {"t": t, "active_s": t, "phase": phase, "speed": speed}
+
+        for boundary, seconds in [(point(2, "transitioning"), 4), (point(2, "paused"), 2),
+                                  (point(2, speed=5), 2), (point(2, speed=None), 2)]:
+            samples = [point(0), point(1), point(2), boundary, point(3), point(4)]
+            value, partial = _continuous_minutes(samples, {"active_s": 4, "lost_entries": 0}, 7)
+            self.assertAlmostEqual(value * 60, seconds)
+            if seconds == 4:
+                self.assertFalse(partial)
 
     def test_measured_distance_continuity_and_qualitative_observations(self):
         goal_url = "/api/profiles/arnaud/goal"

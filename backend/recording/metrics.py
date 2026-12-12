@@ -13,7 +13,7 @@ MOVING = {"running", "transitioning", "adjusting", "pausing", "stopping"}
 class Distance:
     """Deltas du compteur partagés par le Direct et le bilan, sans combler les trous."""
     def __init__(self):
-        self.meters = self.valid_s = self.expected_s = 0.0
+        self.meters = self.valid_s = self.expected_s = self.active_s = 0.0
         self.partial = False
 
     def add(self, a, b):
@@ -22,16 +22,22 @@ class Distance:
             return
         self.expected_s += dt
         ca, cb = a.get("counter_m"), b.get("counter_m")
-        if dt <= 2 and a.get("phase") != "unknown" and ca is not None and cb is not None and cb >= ca:
+        if (dt <= 2 and "unknown" not in (a.get("phase"), b.get("phase"))
+                and ca is not None and cb is not None and cb >= ca):
             self.meters += cb - ca
             self.valid_s += dt
+            self.active_s += max(0, b["active_s"] - a["active_s"])
         else:
             self.partial = True
 
-    def result(self):
+    def result(self, active_s):
+        # Le début ou la fin du journal peut manquer. Une décélération mesurée
+        # ne remplace pas ces secondes actives sans compteur.
+        missing = max(0, active_s - self.active_s)
+        expected = max(self.expected_s, self.valid_s + missing)
         return {"distance_m": round(self.meters, 1) if self.valid_s else None,
-                "distance_quality": "absent" if not self.valid_s else "partial" if self.partial else "complete",
-                "distance_coverage": round(self.valid_s / self.expected_s, 4) if self.expected_s else None}
+                "distance_quality": "absent" if not self.valid_s else "partial" if self.partial or missing > .03 else "complete",
+                "distance_coverage": round(self.valid_s / expected, 4) if expected else None}
 
 
 class Totals:
@@ -115,7 +121,7 @@ def calculate(samples, checkpoint, weight, blocks, *, legacy=False):
         block["active_s"] = round(block["active_s"], 2)
     return {"version": LEGACY_VERSION if legacy else VERSION, "active_s": active, "pause_s": checkpoint.get("pause_s", 0),
             "wall_s": checkpoint.get("wall_s", 0),
-            **distance.result(),
+            **distance.result(active),
             **totals.result(active), "blocks": per_block}
 
 

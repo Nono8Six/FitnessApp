@@ -44,37 +44,53 @@ def _history(session, profile, mode, weeks):
     return sorted(history, key=lambda item: (item["day"], item.get("started_at", ""), item["id"]))
 
 
-def _observed_measure(points, item, rule):
+def _distance(points, item):
     distance = Distance()
+    for a, b in pairwise(points):
+        distance.add(a, b)
+    result = distance.result(item["active_s"])
+    meters = result["distance_m"]
+    return (meters / 1000 if meters is not None else None,
+            result["distance_quality"] != "complete" or item["lost_entries"] > 0)
+
+
+def _continuous_minutes(points, item, min_speed):
     longest = streak = observed = 0.
     for a, b in pairwise(points):
-        if rule.metric != "continuous_minutes":
-            distance.add(a, b)
-            continue
         dt = b["t"] - a["t"]
         active = b["active_s"] - a["active_s"]
         # La phase running décrit le tapis. Le repère porte sur la vitesse mesurée
         # pendant du temps actif, jamais sur une foulée déduite du programme.
-        if (not 0 < dt <= 2 or active <= 0 or abs(active - dt) > .03
+        # Deux points encadrent chaque changement de bloc au même centième.
+        # Ils ne rajoutent pas de temps et ne coupent pas une vitesse maintenue.
+        if (not 0 <= dt <= 2 or active < 0 or abs(active - dt) > .03
+                or (dt == 0) != (active == 0)
                 or a["phase"] not in {"running", "adjusting", "transitioning"}
                 or b["phase"] not in {"running", "adjusting", "transitioning"}
                 or a.get("speed") is None or b.get("speed") is None):
             streak = 0.
             continue
         observed += active
-        if min(a["speed"], b["speed"]) >= rule.min_speed_kmh:
+        if min(a["speed"], b["speed"]) >= min_speed:
             streak += active
             longest = max(longest, streak)
         else:
             streak = 0.
-    if rule.metric == "continuous_minutes":
-        return (longest / 60 if observed else None,
-                item["lost_entries"] > 0 or observed + .03 < item["active_s"])
-    result = distance.result()
-    partial = (result["distance_quality"] != "complete" or item["lost_entries"] > 0
-               or distance.valid_s + .03 < item["active_s"])
-    meters = result["distance_m"]
-    return (meters / 1000 if meters is not None else None, partial)
+    return (longest / 60 if observed else None,
+            item["lost_entries"] > 0 or observed + .03 < item["active_s"])
+
+
+def _treadmill_measures(session, items, min_speed=None):
+    treadmill = {i["id"]: i for i in items if i["venue"] == "treadmill"}
+    if not treadmill:
+        return
+    samples = session.execute(select(RecordedEntry.session_id, RecordedEntry.data).where(
+        RecordedEntry.kind == "sample", RecordedEntry.session_id.in_(treadmill)
+    ).order_by(RecordedEntry.session_id, RecordedEntry.seq))
+    for identifier, group in groupby(samples, key=lambda row: row.session_id):
+        points = (row.data for row in group)
+        item = treadmill[identifier]
+        yield item, (_distance(points, item) if min_speed is None else _continuous_minutes(points, item, min_speed))
 
 
 def _period(start, end, items, measures, rule):
@@ -117,18 +133,11 @@ def _progress(session, day, history, rule):
              and (not rule or rule.include_unplanned or i["planned_id"])]
     measures = {}
     if rule and rule.metric in {"distance_km", "longest_distance_km", "continuous_minutes"}:
-        treadmill = {}
         for item in items:
             value = item.get("distance_km") if rule.metric != "continuous_minutes" else None
             measures[item["id"]] = (value, value is None)
-            if item["venue"] == "treadmill":
-                treadmill[item["id"]] = item
-        if treadmill:
-            samples = session.execute(select(RecordedEntry.session_id, RecordedEntry.data).where(
-                RecordedEntry.kind == "sample", RecordedEntry.session_id.in_(treadmill.keys())
-            ).order_by(RecordedEntry.session_id, RecordedEntry.seq))
-            for identifier, group in groupby(samples, key=lambda row: row.session_id):
-                measures[identifier] = _observed_measure((row.data for row in group), treadmill[identifier], rule)
+        for item, measure in _treadmill_measures(session, items, rule.min_speed_kmh):
+            measures[item["id"]] = measure
     periods = {"week": _period(week, next_week, items, measures, rule),
                "month": _period(month, next_month, items, measures, rule)}
     comparison = None
@@ -184,20 +193,8 @@ def five_weeks(session, profile, simulation):
             phase = next((p for p in week["phases"] if p["until"] >= today.isoformat()), None)
     selected = [i for i in history if start.isoformat() <= i["day"] <= today.isoformat()
                 and i["status"] in {"done", "shortened"} and i["active_s"] > 0]
-    treadmill = {i["id"]: i for i in selected if i["venue"] == "treadmill"}
-    if treadmill:
-        rows = session.execute(select(RecordedEntry.session_id, RecordedEntry.data).where(
-            RecordedEntry.kind == "sample", RecordedEntry.session_id.in_(treadmill)).order_by(
-            RecordedEntry.session_id, RecordedEntry.seq))
-        for identifier, points in groupby(rows, key=lambda row: row.session_id):
-            distance = Distance()
-            for a, b in pairwise(row.data for row in points):
-                distance.add(a, b)
-            result = distance.result()
-            item = treadmill[identifier]
-            if result["distance_m"] is not None:
-                item["distance_km"] = result["distance_m"] / 1000
-                item["partial"] = result["distance_quality"] != "complete" or bool(item["lost_entries"]) or distance.valid_s + .03 < item["active_s"]
+    for item, measure in _treadmill_measures(session, selected):
+        item["distance_km"], item["partial"] = measure
     for item in selected:
         bucket = buckets[schedule.monday(date.fromisoformat(item["day"])).isoformat()]
         bucket["observations"].append({k: item[k] for k in ("id", "day", "name", "href", "status", "planned_id",

@@ -103,13 +103,13 @@ def chart_points(points, width):
     """Garder les extrêmes, les transitions et les deux bords de chaque coupure."""
     gaps = set()
     keep = {0, len(points) - 1} if points else set()
-    time, _, _, phase, block, speed, incline, _, _, applied_speed, applied_incline = range(len(CHART_KEYS))
+    time, _, _, phase, block, speed, incline, target, *_ = range(len(CHART_KEYS))
     for i in range(1, len(points)):
         a, b = points[i - 1], points[i]
         if b[time] - a[time] > 2:
             gaps.add(b[1])
             keep.update((i - 1, i))
-        if (a[phase:block+1] != b[phase:block+1] or a[applied_speed:applied_incline+1] != b[applied_speed:applied_incline+1]
+        if (a[phase:block+1] != b[phase:block+1] or a[target:] != b[target:]
                 or any((a[k] is None) != (b[k] is None) for k in (speed, incline))):
             keep.update((i - 1, i))
     if not width or len(points) <= width:
