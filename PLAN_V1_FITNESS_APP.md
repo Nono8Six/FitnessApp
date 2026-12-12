@@ -60,6 +60,6 @@ Aujourd’hui et le coach présentent le résultat du repère confirmé et les s
 
 - [x] Conserver la continuité d’un passage mesuré lorsque deux blocs se rejoignent au même instant. Distinguer une distance partielle même si le compteur reste actif pendant la décélération. Préserver les changements de cible dans la courbe compacte du bilan.
 - [x] Charger en une requête les versions de séance prévues pour la semaine, en respectant le profil et la version acceptée.
-- [x] Reconnaître les limites exprimées après la valeur (« 5,5 km/h au maximum », « 2 % max », « 150 kcal minimum »). Vérifier de nouveau les limites et restrictions en attente à la validation, même après un simple renommage. Une modification manuelle des blocs reste une décision de l’utilisateur.
+- [x] Reconnaître les limites exprimées après la valeur (« 5,5 km/h au maximum », « 2 % max », « 150 kcal minimum »). Vérifier de nouveau les limites et restrictions en attente à la validation, même après un renommage ou un regroupement en répétitions à déroulé identique. Une modification manuelle du déroulé reste une décision de l’utilisateur.
 
 **Plan général archivé.** Les autres briques de FitnessApp restent consultables dans le [plan V1 général du 27 novembre](https://github.com/Nono8Six/FitnessApp/blob/4804a3e923ff6568bea9502f88e34e88f28eef97/PLAN_V1_FITNESS_APP.md).

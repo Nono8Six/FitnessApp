@@ -276,7 +276,8 @@ class InformedCoachTests(unittest.TestCase):
         later = self.turn('Je ressens une gêne au genou.')
         self.capture(later, key='restriction', value=None, content='Gêne déclarée')
         self.finish(later)
-        for body in ({}, {'edited_workout': {**workout, 'name': 'Autre nom'}}):
+        regrouped = {**workout, 'items': [{'repeat': 1, 'steps': workout['items']}]}
+        for body in ({}, {'edited_workout': {**workout, 'name': 'Autre nom'}}, {'edited_workout': regrouped}):
             response = self.client.post(url, json=body)
             self.assertEqual(response.status_code, 409)
             self.assertIn('restriction', response.json()['detail'])

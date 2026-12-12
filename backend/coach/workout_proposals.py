@@ -163,21 +163,21 @@ def accept(session, profile, identifier, payload):
     turn = store.owned(session, store.CoachTurn, profile, row.turn_id)
     original = workouts.WorkoutInput.model_validate(row.workout)
     data = payload.edited_workout or original
-    # Ouvrir l’éditeur ou renommer la séance ne change pas les consignes proposées.
-    if data.items == original.items:
+    # Un renommage ou un simple regroupement ne change pas les consignes proposées.
+    blocks = workouts.expand_blocks(data)
+    if data is original or blocks == workouts.expand_blocks(original):
         current_limits = request_limits(session, profile, row.turn_id)
         if current_limits['restrictions_to_confirm']:
             raise store.CoachConflict('Confirmez ou corrigez la restriction dans la mémoire du coach avant de valider la séance.')
-        preview = workouts.preview(data, get_profile(session, profile).weight_kg)
-        errors = constraints.check(data, preview['blocks'], current_limits)
+        errors = constraints.check(data, blocks, current_limits)
         if errors:
             raise store.CoachConflict(' '.join(errors))
         minimum = (row.constraints or {}).get('min_active_kcal')
         if minimum:
-            estimate = preview['summary']['energy']['active_kcal']
+            estimate = workouts.summarize_blocks(blocks, get_profile(session, profile).weight_kg)['energy']['active_kcal']
             if estimate is None or estimate < minimum:
                 raise store.CoachConflict('Le poids ou le calcul courant ne permet plus de vérifier le minimum calorique demandé. Faire ajuster la proposition.')
-    author = 'human' if data != original else 'chatgpt'
+    author = 'human' if data.model_dump() != original.model_dump() else 'chatgpt'
     origin = {'kind': 'chatgpt', 'conversation_id': turn.conversation_id, 'turn_id': turn.id, 'proposal_id': row.id}
     if row.base:
         result = workouts.update_workout(session, profile, row.base['id'],

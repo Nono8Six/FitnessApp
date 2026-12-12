@@ -89,8 +89,8 @@ class WorkoutConflict(Exception):
     pass
 
 
-def preview(data: WorkoutInput, weight_kg: float | None = None) -> dict:
-    """Expansion ordonnée et calculs partagés par aperçu, lecture et enregistrement."""
+def expand_blocks(data: WorkoutInput) -> list[dict]:
+    """Déroulé effectif, indépendant du regroupement en répétitions."""
     blocks = []
     elapsed = 0
     for item in data.items:
@@ -99,6 +99,11 @@ def preview(data: WorkoutInput, weight_kg: float | None = None) -> dict:
             blocks.append({**step.model_dump(), "index": len(blocks), "label": KIND_LABEL[step.kind],
                            "start": elapsed, "end": elapsed + step.sec})
             elapsed += step.sec
+    return blocks
+
+
+def preview(data: WorkoutInput, weight_kg: float | None = None) -> dict:
+    blocks = expand_blocks(data)
     return {"blocks": blocks, "summary": summarize_blocks(blocks, weight_kg)}
 
 
